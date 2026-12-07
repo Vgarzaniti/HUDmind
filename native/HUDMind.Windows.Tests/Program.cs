@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -9,8 +11,10 @@ using HUDMind.Core.Config;
 using HUDMind.Core.Engine;
 using HUDMind.Core.Models;
 using HUDMind.Windows;
+using HUDMind.Windows.Analytics;
 using HUDMind.Windows.Overlay;
 using HUDMind.Windows.Security;
+using HUDMind.Windows.Vision;
 
 int passed = 0;
 int failed = 0;
@@ -927,6 +931,80 @@ await RunTest("W23. InPlaceUpdaterLauncher validates local paths & builds CWE-78
         try { Directory.Delete(Path.GetDirectoryName(tmpDir)!, recursive: true); } catch { }
     }
     return Task.CompletedTask;
+});
+
+// W24: LocalHudVisionAnalyzer RL boost gauge pixel sampler, ExternalReplaySidecarRunner CWE-78 safety & GPU Diagnostics
+await RunTest("W24. LocalHudVisionAnalyzer pixel boost gauge, ExternalReplaySidecarRunner CWE-78 guards & GPU diagnostics", async () =>
+{
+    var vision = new LocalHudVisionAnalyzer();
+
+    // 1) Synthetic 1280x720 Rocket League boost gauge at ~50% fill -> must estimate accurately without BakkesMod
+    using (var rlBmp = new Bitmap(1280, 720, PixelFormat.Format24bppRgb))
+    {
+        using (var g = Graphics.FromImage(rlBmp))
+        {
+            g.Clear(Color.FromArgb(40, 80, 50)); // field green background
+            double cx = 1280 * 0.892;
+            double cy = 720 * 0.840;
+            double r = 720 * 0.072;
+            for (int i = 0; i < 36; i++)
+            {
+                double rad = (140.0 + 260.0 * i / 35.0) * (Math.PI / 180.0);
+                float px = (float)(cx + Math.Cos(rad) * r);
+                float py = (float)(cy + Math.Sin(rad) * r);
+                using var brush = new SolidBrush(i < 18 ? Color.FromArgb(255, 165, 20) : Color.FromArgb(25, 25, 28));
+                g.FillEllipse(brush, px - 5, py - 5, 10, 10);
+            }
+        }
+        var reading = vision.AnalyzeBitmap("rocket_league", rlBmp);
+        Assert(reading.StartsWith("LOCAL_WS_TELEMETRY: Resource=", StringComparison.Ordinal) &&
+               reading.Contains("Source=PixelVision", StringComparison.Ordinal),
+            $"Expected PixelVision RL boost reading, got: '{reading}'");
+        var pctStr = reading.Split("Resource=")[1].Split('%')[0];
+        int pct = int.Parse(pctStr);
+        Assert(pct is >= 42 and <= 60, $"Expected ~50% boost estimate on half-filled gauge, got {pct}%");
+    }
+
+    // 2) Uniform bright menu screen must be rejected with ZERO false positives
+    using (var menuBmp = new Bitmap(1280, 720, PixelFormat.Format24bppRgb))
+    {
+        using (var g = Graphics.FromImage(menuBmp))
+            g.Clear(Color.FromArgb(220, 230, 245));
+        var menuReading = vision.AnalyzeBitmap("rocket_league", menuBmp);
+        Assert(string.IsNullOrEmpty(menuReading), $"Menu screen must not emit bogus boost reading, got '{menuReading}'");
+    }
+
+    // 3) ExternalReplaySidecarRunner CWE-78 path guards + JSON metric extraction
+    Assert(!ExternalReplaySidecarRunner.IsSafeLocalDirectory(@"\\evil-server\share\tools"), "UNC tools path must be blocked");
+    Assert(!ExternalReplaySidecarRunner.IsSafeLocalDirectory("relative\\tools"), "Relative tools path must be blocked");
+    Assert(!ExternalReplaySidecarRunner.IsSafeLocalReplayFile(@"C:\Windows\System32\cmd.exe"), "Non-replay executable path must be rejected");
+
+    var emptyDir = Path.Combine(Path.GetTempPath(), $"hudmind-tools-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(emptyDir);
+    try
+    {
+        var runner = new ExternalReplaySidecarRunner(emptyDir);
+        Assert(runner.ResolveToolExecutable("rocket_league") is null, "Missing sidecar exe must return null cleanly");
+        var extracted = ExternalReplaySidecarRunner.TryExtractFlatNumericMetrics("""{"stats":{"avg_speed":1520.5,"supersonic_pct":18.2,"zero_boost_sec":24.0}}""");
+        Assert(extracted is not null && extracted["avg_speed"] == 1520.5 && extracted["supersonic_pct"] == 18.2,
+            "Sidecar JSON extractor must parse nested stats numbers");
+
+        // 4) SystemDiagnosticsProbe accepts BOTH SoftwareOnly and HardwareAccelerated (GPU Mode)
+        var repo = new ConfigRepository(emptyDir);
+        var gpuChecks = await SystemDiagnosticsProbe.RunChecksAsync(
+            new UserConfig { EnableGpuAcceleration = true },
+            repo,
+            "HardwareAccelerated (GPU Mode)",
+            isCompanionActive: false,
+            isGsiActive: false,
+            probeMicSample: false);
+        Assert(gpuChecks.Any(c => c.Name.Contains("GPU", StringComparison.OrdinalIgnoreCase) && c.Passed && c.Detail.Contains("Hardware", StringComparison.OrdinalIgnoreCase)),
+            "SystemDiagnosticsProbe must report healthy HardwareAccelerated GPU mode");
+    }
+    finally
+    {
+        try { Directory.Delete(emptyDir, recursive: true); } catch { }
+    }
 });
 
 Console.WriteLine($"\nWINDOWS SUITE RESULT: {passed} passed, {failed} failed.");

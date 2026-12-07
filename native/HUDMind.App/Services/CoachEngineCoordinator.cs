@@ -1,8 +1,11 @@
 using HUDMind.Core.AI;
+using HUDMind.Core.Analytics;
 using HUDMind.Core.Config;
 using HUDMind.Core.Engine;
 using HUDMind.Core.Models;
+using HUDMind.Core.Modules;
 using HUDMind.Windows;
+using HUDMind.Windows.Vision;
 
 namespace HUDMind.App;
 
@@ -47,7 +50,10 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
         Action<MatchSessionSnapshot>? onMatchCompleted = null,
         Func<GameProfile, AssembledCoachContext>? resolveContextForProfile = null,
         Action? onQuickChatHotkey = null,
-        Action<string, string>? onLeakDetected = null)
+        Action<string, string>? onLeakDetected = null,
+        Action<IReadOnlyList<OverlayHudWidget>>? onRuntimeWidgetsUpdated = null,
+        GameModuleRegistry? moduleRegistry = null,
+        Action<MatchAnalyticsRecord>? onMatchAnalyticsRecorded = null)
     {
         if (Volatile.Read(ref _disposed) != 0)
             return (false, false, string.Empty, string.Empty);
@@ -81,6 +87,8 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
 
             var liveBackend = wantLive ? LiveBackendFactory.TryCreateFromAccounts(accounts) : null;
             bool fallbackToClassic = wantLive && liveBackend is null;
+            var localVision = config.EnableLocalHudVision ? new LocalHudVisionAnalyzer() : null;
+            Func<string> getActiveGameId = () => _activeEngine?.ActiveGameId ?? forcedGameId ?? string.Empty;
 
             ICoachEngine engine;
             if (liveBackend is not null)
@@ -100,7 +108,7 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
                         config,
                         profiles,
                         new Win32WindowDetector(),
-                        new FastScreenCapture(),
+                        new FastScreenCapture(localVision, getActiveGameId),
                         new Win32StreamingPcmPlayer(),
                         new Win32StreamingMicCapture(),
                         overlay,
@@ -122,7 +130,10 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
                         resolveContextForProfile: resolveContextForProfile,
                         storyboardComposer: new Win32TemporalStoryboardComposer(),
                         audioMonitor: _audioMonitor,
-                        onLeakDetected: onLeakDetected
+                        onLeakDetected: onLeakDetected,
+                        onRuntimeWidgetsUpdated: onRuntimeWidgetsUpdated,
+                        moduleRegistry: moduleRegistry,
+                        onMatchAnalyticsRecorded: onMatchAnalyticsRecorded
                     );
                 }
                 catch
@@ -149,7 +160,7 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
                     profiles,
                     router,
                     new Win32WindowDetector(),
-                    new FastScreenCapture(),
+                    new FastScreenCapture(localVision, getActiveGameId),
                     sharedVoice,
                     overlay,
                     testMode: testMode,
@@ -163,7 +174,10 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
                     resolveContextForProfile: resolveContextForProfile,
                     storyboardComposer: new Win32TemporalStoryboardComposer(),
                     audioMonitor: _audioMonitor,
-                    onLeakDetected: onLeakDetected
+                    onLeakDetected: onLeakDetected,
+                    onRuntimeWidgetsUpdated: onRuntimeWidgetsUpdated,
+                    moduleRegistry: moduleRegistry,
+                    onMatchAnalyticsRecorded: onMatchAnalyticsRecorded
                 );
             }
 
@@ -301,15 +315,27 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
         UserConfig config,
         Action<string> onLog,
         CancellationToken ct = default,
-        GameProfile? profile = null)
+        GameProfile? profile = null,
+        string? extraDigestContext = null,
+        string? fallbackGameName = null)
     {
         bool isEn = CoachingPersonaBuilder.IsEnglish(config, preferTextLang: true);
         var (gameName, digest, _) = SnapshotLastMatchSession(isEn);
+        if (!string.IsNullOrWhiteSpace(extraDigestContext))
+        {
+            digest = string.IsNullOrWhiteSpace(digest)
+                ? extraDigestContext
+                : $"{digest}\n{extraDigestContext}";
+        }
         if (string.IsNullOrWhiteSpace(digest))
             return (null, 0, "empty");
 
+        var resolvedGame = string.IsNullOrWhiteSpace(gameName)
+            ? (fallbackGameName ?? profile?.Manifest.DisplayName ?? "Match")
+            : gameName;
+
         await using var router = new ProviderFailoverRouter(accounts, onLog: onLog);
-        return await router.GenerateMatchReviewAsync(gameName, digest, config, ct, profile);
+        return await router.GenerateMatchReviewAsync(resolvedGame, digest, config, ct, profile);
     }
 
     public async ValueTask DisposeAsync()

@@ -6,20 +6,24 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using HUDMind.App.Controls;
 using HUDMind.App.Services;
 using HUDMind.Core.AI;
+using HUDMind.Core.Analytics;
 using HUDMind.Core.Config;
 using HUDMind.Core.Engine;
 using HUDMind.Core.Models;
+using HUDMind.Core.Modules;
 using HUDMind.Core.Overlay;
 using HUDMind.Core.Pipeline;
 using HUDMind.Core.Security;
 using HUDMind.Core.Updates;
 using HUDMind.Windows;
+using HUDMind.Windows.Analytics;
 using HUDMind.Windows.Overlay;
 using HUDMind.Windows.Security;
 using MediaColor = System.Windows.Media.Color;
@@ -69,6 +73,12 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<CoachFeedItem> _feedEntries = [];
     private readonly OverlayWindow _overlay = new();
     private readonly CompanionHudServer _companionHud = new();
+    private readonly OverlayWidgetRegistry _hudWidgetRegistry = new();
+    private readonly GameModuleRegistry _moduleRegistry = GameModuleRegistry.CreateDefault();
+    private readonly object _proStoreLock = new();
+    private string _proStoresWorkspace = string.Empty;
+    private MatchAnalyticsStore? _analyticsStore;
+    private HybridVectorMemory? _vectorMemory;
     private readonly LoopbackRconToastBridge _externalOverlayBridge;
     private readonly CompositeOverlayService _dualOverlay;
     private IOverlayOutputService ActiveOverlaySink =>
@@ -360,6 +370,15 @@ public partial class MainWindow : Window
 
         ChkEnableOverlay.IsChecked = _config.EnableOverlay;
         ChkOverlayFollowMonitor.IsChecked = _config.OverlayFollowActiveMonitor;
+        if (ChkOverlayExcludeCapture is not null)
+            ChkOverlayExcludeCapture.IsChecked = _config.OverlayExcludeFromCapture;
+        if (ChkShowPinnedHudWidgets is not null)
+            ChkShowPinnedHudWidgets.IsChecked = _config.ShowPinnedHudWidgets;
+        if (ChkEnableGpuAcceleration is not null)
+            ChkEnableGpuAcceleration.IsChecked = _config.EnableGpuAcceleration;
+        if (ChkEnableLocalHudVision is not null)
+            ChkEnableLocalHudVision.IsChecked = _config.EnableLocalHudVision;
+        ApplyPerformanceRenderMode();
         ChkEnableCompanionHud.IsChecked = _config.EnableCompanionHud;
         ChkCompanionLan.IsChecked = _config.CompanionHudAllowLan;
         ChkEnableInGameOverlayBridge.IsChecked = _config.EnableInGameOverlayBridge;
@@ -384,6 +403,7 @@ public partial class MainWindow : Window
         BtnVersionCheck.Content = $"v{GitHubReleaseUpdateService.FormatVersion(curVer)}";
 
         ConfigureOverlayFromCurrentConfig();
+        RefreshOverlayWidgetsListUi();
         RefreshPersonalProfileCardUi();
         RefreshAccountsList();
         RefreshOnboardingBanner();
@@ -443,8 +463,10 @@ public partial class MainWindow : Window
             followActiveMonitor: _config.OverlayFollowActiveMonitor,
             desktopOverlayEnabled: _config.EnableOverlay,
             customLeft: _config.OverlayCustomLeft,
-            customTop: _config.OverlayCustomTop);
+            customTop: _config.OverlayCustomTop,
+            excludeFromCapture: _config.OverlayExcludeFromCapture);
         _companionHud.ConfigureMaxMessages(maxMessages);
+        SyncOverlayWidgetsToSink();
     }
 
     private void CompanionHudSettingChanged(object sender, RoutedEventArgs e)
@@ -643,6 +665,68 @@ public partial class MainWindow : Window
         OnboardingBanner.Visibility = (!hasUserApiKeyAccount && !_onboardingDismissed) ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private DateTimeOffset _lastReplayProbeUtc = DateTimeOffset.MinValue;
+    private string _lastReplayProbeGameId = string.Empty;
+    private bool _cachedHasRecentReplay;
+
+    private MatchAnalyticsStore GetAnalyticsStore()
+    {
+        lock (_proStoreLock)
+        {
+            if (_analyticsStore is null || !string.Equals(_proStoresWorkspace, _repo.WorkspaceRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                _proStoresWorkspace = _repo.WorkspaceRoot;
+                var logsDir = Path.Combine(_repo.WorkspaceRoot, "logs");
+                _analyticsStore = new MatchAnalyticsStore(Path.Combine(logsDir, "analytics_history.json"));
+                _vectorMemory = new HybridVectorMemory(Path.Combine(logsDir, "rag_vectors.json"));
+            }
+            return _analyticsStore;
+        }
+    }
+
+    private HybridVectorMemory GetVectorMemory()
+    {
+        _ = GetAnalyticsStore();
+        lock (_proStoreLock)
+            return _vectorMemory!;
+    }
+
+    private void ApplyPerformanceRenderMode()
+    {
+        try
+        {
+            if (_smokeMode)
+                return;
+            RenderOptions.ProcessRenderMode = _config?.EnableGpuAcceleration == true
+                ? RenderMode.Default
+                : RenderMode.SoftwareOnly;
+        }
+        catch { }
+    }
+
+    private ITextEmbeddingClient? TryBuildEmbeddingClient(IReadOnlyList<ProviderAccount> accounts)
+    {
+        var openCode = accounts.FirstOrDefault(a =>
+            a.IsReady() && string.Equals(a.Provider, "opencode-go", StringComparison.OrdinalIgnoreCase));
+        if (openCode is not null)
+            return new OpenCodeEmbeddingClient(openCode.ApiKey);
+        return null;
+    }
+
+    private void HandleMatchAnalyticsRecorded(MatchAnalyticsRecord record)
+    {
+        try
+        {
+            GetAnalyticsStore().RecordMatch(record);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_shutdownComplete) return;
+                RefreshHistoryDashboardUi();
+            });
+        }
+        catch { }
+    }
+
     private void RefreshMatchReviewButtonState()
     {
         if (BtnMatchReview is null) return;
@@ -650,7 +734,26 @@ public partial class MainWindow : Window
         bool hasReady;
         lock (_accountsLock)
             hasReady = _accounts.Any(a => a.IsReady());
-        BtnMatchReview.IsEnabled = _coordinator.HasMatchHistory(isEn) && hasReady;
+        bool hasHistory = _coordinator.HasMatchHistory(isEn);
+        if (!hasHistory && hasReady)
+        {
+            var selectedGameId = CmbGameProfile?.SelectedValue?.ToString() ?? string.Empty;
+            var mod = _moduleRegistry.CreateForGame(selectedGameId);
+            var replayDir = mod?.ResolveDefaultReplayDirectory();
+            if (!string.IsNullOrWhiteSpace(replayDir))
+            {
+                var now = DateTimeOffset.UtcNow;
+                if (!string.Equals(_lastReplayProbeGameId, selectedGameId, StringComparison.OrdinalIgnoreCase) ||
+                    (now - _lastReplayProbeUtc).TotalSeconds >= 5.0)
+                {
+                    _lastReplayProbeUtc = now;
+                    _lastReplayProbeGameId = selectedGameId;
+                    _cachedHasRecentReplay = mod!.HasRecentReplayFile(replayDir, TimeSpan.FromMinutes(60));
+                }
+                hasHistory = _cachedHasRecentReplay;
+            }
+        }
+        BtnMatchReview.IsEnabled = hasHistory && hasReady;
     }
 
     private void RefreshHotkeyButtonLabels()
@@ -962,7 +1065,10 @@ public partial class MainWindow : Window
                     HandleMatchCompleted,
                     ResolveContextForProfileSafe,
                     ToggleQuickChatViaHotkey,
-                    HandleLeakDetected);
+                    HandleLeakDetected,
+                    HandleRuntimeWidgetsUpdated,
+                    _moduleRegistry,
+                    HandleMatchAnalyticsRecorded);
 
                 if (_closingInProgress || _shutdownComplete || !result.Started)
                     return;
@@ -1011,6 +1117,8 @@ public partial class MainWindow : Window
         lock (_memoryIoLock)
             ctx = _repo.LoadAssembledCoachContext(profile.Manifest.GameId, _config, profile, CoachContextDepth.RealtimePlay);
         _config.RuntimeLeakFocus = LoadLeakFocusPromptContext(profile.Manifest.GameId);
+        bool isEn = CoachingPersonaBuilder.IsEnglish(_config, preferTextLang: true);
+        _config.RuntimeTrendSummary = GetAnalyticsStore().FormatTrendPromptSummary(profile.Manifest.GameId, isEn);
         return ctx;
     }
 
@@ -1021,6 +1129,9 @@ public partial class MainWindow : Window
             assembled = _repo.LoadAssembledCoachContext(gameId, _config, profile, depth);
         CoachContextAssembler.ApplyToConfig(_config, assembled);
         _config.RuntimeLeakFocus = LoadLeakFocusPromptContext(gameId);
+        bool isEn = CoachingPersonaBuilder.IsEnglish(_config, preferTextLang: true);
+        var normGame = string.IsNullOrWhiteSpace(gameId) ? "universal" : gameId.Trim().ToLowerInvariant();
+        _config.RuntimeTrendSummary = GetAnalyticsStore().FormatTrendPromptSummary(normGame, isEn);
     }
 
     private void HandleMatchCompleted(MatchSessionSnapshot snap)
@@ -1066,6 +1177,7 @@ public partial class MainWindow : Window
         SettingsVoiceWave.ResetToIdleCurve();
         _overlay.HideImmediately();
         _dualOverlay.ClearHistory();
+        ClearRuntimeHudWidgetsBySource(RocketLeagueSessionAnalyzer.TelemetryWidgetSource);
         SetRunningControlLocks(false);
         ResetStatsCards();
         RefreshMatchReviewButtonState();
@@ -2501,7 +2613,39 @@ public partial class MainWindow : Window
     {
         bool isEn = CoachingPersonaBuilder.IsEnglish(_config, preferTextLang: true);
         var (gameName, digest, _) = _coordinator.SnapshotLastMatchSession(isEn);
-        if (string.IsNullOrWhiteSpace(digest))
+        var (_, metaGameId, _, _) = _coordinator.GetLastMatchMeta();
+        var targetId = string.IsNullOrWhiteSpace(metaGameId)
+            ? (CmbGameProfile.SelectedValue?.ToString() ?? "universal")
+            : metaGameId;
+        var targetProfile = FindProfileByIdLocked(targetId);
+
+        ReplayAnalysisResult? replayResult = null;
+        string? extraDigest = null;
+        var gameModule = _moduleRegistry.CreateForGame(targetId, targetProfile?.Manifest.DisplayName);
+        var replayDir = gameModule?.ResolveDefaultReplayDirectory();
+        if (gameModule is not null && !string.IsNullOrWhiteSpace(replayDir))
+        {
+            var sidecar = new ExternalReplaySidecarRunner(_config.ExternalToolsDirectory);
+            replayResult = await gameModule.TryAnalyzeLatestReplayAsync(replayDir, TimeSpan.FromMinutes(60), isEn, sidecar);
+            if (replayResult is not null)
+            {
+                extraDigest = replayResult.PromptSummary;
+                string sidecarTag = replayResult.EnrichedByExternalSidecar ? " + Pro Sidecar" : string.Empty;
+                AppendLog($"🎞 Replay oficial incluido ({replayResult.ModeLabel}{sidecarTag}): {Path.GetFileName(replayResult.SourceFilePath)}.");
+            }
+        }
+
+        // Enrich with Hybrid Vector Memory past lessons relevant to this game/session
+        var vectorHits = GetVectorMemory().SearchLocal(targetId, $"{digest} {extraDigest}", queryVector: null, topK: 2);
+        var vectorContext = GetVectorMemory().FormatHitsForPrompt(vectorHits, maxChars: 280);
+        if (!string.IsNullOrWhiteSpace(vectorContext))
+        {
+            extraDigest = string.IsNullOrWhiteSpace(extraDigest)
+                ? $"Past Vector Lessons: {vectorContext}"
+                : $"{extraDigest}\nPast Vector Lessons: {vectorContext}";
+        }
+
+        if (string.IsNullOrWhiteSpace(digest) && replayResult is null)
         {
             AppendLog("ℹ️ Todavía no hay consejos registrados en esta sesión para resumir.");
             return;
@@ -2513,50 +2657,102 @@ public partial class MainWindow : Window
             return;
         }
 
+        var resolvedGameName = string.IsNullOrWhiteSpace(gameName)
+            ? (targetProfile?.Manifest.DisplayName ?? gameModule?.DisplayName ?? "Match")
+            : gameName;
+
         BtnMatchReview.IsEnabled = false;
         try
         {
-            var (_, metaGameId, _, _) = _coordinator.GetLastMatchMeta();
-            var targetId = string.IsNullOrWhiteSpace(metaGameId)
-                ? (CmbGameProfile.SelectedValue?.ToString() ?? "universal")
-                : metaGameId;
-            var targetProfile = FindProfileByIdLocked(targetId);
             SyncAssembledContext(targetId, targetProfile, CoachContextDepth.AnalyticalReflection);
 
-            AppendLog($"📊 Analizando partida reciente ({gameName})...");
-            var (review, ms, model) = await _coordinator.GeneratePostMatchReviewAsync(accountsSnapshot, _config, AppendLog, profile: targetProfile);
+            AppendLog($"📊 Analizando partida reciente ({resolvedGameName})...");
+            var (review, ms, model) = await _coordinator.GeneratePostMatchReviewAsync(
+                accountsSnapshot,
+                _config,
+                AppendLog,
+                profile: targetProfile,
+                extraDigestContext: extraDigest,
+                fallbackGameName: resolvedGameName);
             if (string.IsNullOrWhiteSpace(review))
             {
                 AppendLog($"No se pudo generar el resumen post-partida [{model}].");
                 return;
             }
 
-            AppendLog($"📊 === RESUMEN POST-PARTIDA ({gameName}, {ms:F0}ms · {model}) ===");
+            AppendLog($"📊 === RESUMEN POST-PARTIDA ({resolvedGameName}, {ms:F0}ms · {model}) ===");
             foreach (var rawLine in review.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
                 AppendLog($"   {rawLine.Trim()}");
 
             try
             {
-                var savedPath = _repo.SavePostMatchReview(gameName, model, review);
+                var savedPath = _repo.SavePostMatchReview(resolvedGameName, model, review);
                 AppendLog($"💾 Resumen guardado: {savedPath}");
 
                 var (matchId, matchGameId, _, matchCount) = _coordinator.GetLastMatchMeta();
                 var targetGameId = string.IsNullOrWhiteSpace(matchGameId) ? targetId : matchGameId;
-                var aiEntry = PlayerMemoryStore.BuildEntryFromAiReview(matchId, targetGameId, gameName, matchCount, review);
+                var aiEntry = PlayerMemoryStore.BuildEntryFromAiReview(matchId, targetGameId, resolvedGameName, matchCount, review);
                 PlayerGameMemory updatedMem;
                 lock (_memoryIoLock)
                     updatedMem = _repo.RecordMatchToRollingMemory(
                         targetGameId,
-                        gameName,
+                        resolvedGameName,
                         aiEntry,
                         _config.MemoryMatchWindow,
                         Path.GetFileName(savedPath));
+
+                if (replayResult is not null)
+                {
+                    GetAnalyticsStore().RecordMatch(new MatchAnalyticsRecord
+                    {
+                        MatchId = string.IsNullOrWhiteSpace(matchId) ? Guid.NewGuid().ToString("N")[..12] : matchId,
+                        GameId = targetGameId,
+                        RecordedAtUtc = DateTimeOffset.UtcNow,
+                        MapOrMode = string.IsNullOrWhiteSpace(replayResult.MapName) ? replayResult.ModeLabel : replayResult.MapName,
+                        Scoreline = replayResult.Scoreline,
+                        DurationSeconds = replayResult.DurationSeconds,
+                        Metrics = new Dictionary<string, double>(replayResult.NumericMetrics, StringComparer.OrdinalIgnoreCase),
+                        Tags = [targetGameId, "replay"]
+                    });
+                }
+
+                // Index post-match insight into Hybrid Vector Memory (uses OpenCode Go embeddings if configured)
+                var embedClient = TryBuildEmbeddingClient(accountsSnapshot);
+                _ = GetVectorMemory().UpsertDocumentAsync(
+                    id: $"review_{Path.GetFileNameWithoutExtension(savedPath)}",
+                    gameId: targetGameId,
+                    kind: "match_note",
+                    title: $"{resolvedGameName} ({DateTime.Now:dd/MM HH:mm})",
+                    content: review,
+                    tags: aiEntry.Habits,
+                    embeddingClient: embedClient);
+
+                if (!string.IsNullOrWhiteSpace(aiEntry.NextDrill))
+                {
+                    ReplaceRuntimeHudWidgets("post_match",
+                    [
+                        new OverlayHudWidget
+                        {
+                            Id = "post_match_drill",
+                            Kind = OverlayWidgetKind.PinnedText,
+                            Title = AppLocalizationService.T("🎯 FOCO PRÓXIMA PARTIDA", "🎯 NEXT MATCH FOCUS"),
+                            Body = aiEntry.NextDrill,
+                            AccentHex = "#A78BFA",
+                            Enabled = true,
+                            Order = 20,
+                            Source = "post_match"
+                        }
+                    ]);
+                    AppendLog(AppLocalizationService.T(
+                        $"📌 Foco fijado en tu HUD para la próxima partida: {aiEntry.NextDrill}",
+                        $"📌 Pinned focus to your HUD for the next match: {aiEntry.NextDrill}"));
+                }
 
                 SyncAssembledContext(targetGameId, targetProfile, CoachContextDepth.RealtimePlay);
                 _coordinator.RefreshPersona("resumen post-partida guardado");
                 RefreshRollingMemoryUi();
                 RefreshHistoryDashboardUi();
-                AppendLog($"🧠 Memoria .md y rolling consolidados ({updatedMem.Matches.Count}/{PlayerMemoryStore.ClampWindowSize(_config.MemoryMatchWindow)} partidas).");
+                AppendLog($"🧠 Memoria .md, analítica y memoria vectorial consolidados ({updatedMem.Matches.Count}/{PlayerMemoryStore.ClampWindowSize(_config.MemoryMatchWindow)} partidas).");
             }
             catch (Exception saveEx)
             {
@@ -2782,6 +2978,15 @@ public partial class MainWindow : Window
         _config.CaptureMonitor = CmbMonitor.SelectedValue is int m ? m : 1;
         _config.EnableOverlay = ChkEnableOverlay.IsChecked == true;
         _config.OverlayFollowActiveMonitor = ChkOverlayFollowMonitor.IsChecked == true;
+        if (ChkOverlayExcludeCapture is not null)
+            _config.OverlayExcludeFromCapture = ChkOverlayExcludeCapture.IsChecked == true;
+        if (ChkShowPinnedHudWidgets is not null)
+            _config.ShowPinnedHudWidgets = ChkShowPinnedHudWidgets.IsChecked == true;
+        if (ChkEnableGpuAcceleration is not null)
+            _config.EnableGpuAcceleration = ChkEnableGpuAcceleration.IsChecked == true;
+        if (ChkEnableLocalHudVision is not null)
+            _config.EnableLocalHudVision = ChkEnableLocalHudVision.IsChecked == true;
+        ApplyPerformanceRenderMode();
         _config.EnableCompanionHud = ChkEnableCompanionHud.IsChecked == true;
         _config.CompanionHudAllowLan = ChkCompanionLan.IsChecked == true;
         _config.EnableInGameOverlayBridge = ChkEnableInGameOverlayBridge.IsChecked == true;

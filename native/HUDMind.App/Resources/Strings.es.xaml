@@ -188,9 +188,24 @@
     <sys:String x:Key="StrBtnPreviewOverlay">👁 Probar HUD + Voz</sys:String>
     <sys:String x:Key="StrChkEnableOverlay">Mostrar cartel sobre el juego (transparente al mouse)</sys:String>
     <sys:String x:Key="StrChkFollowMonitor">Seguir monitor activo del juego</sys:String>
+    <sys:String x:Key="StrChkExcludeCapture">Ocultar overlay de capturas / IA (anti-bucle)</sys:String>
+    <sys:String x:Key="StrChkPinnedWidgets">Mostrar textos y widgets fijos sobre el juego</sys:String>
     <sys:String x:Key="StrChkCompanion">Companion Web HUD (Pantalla Completa / 2º monitor)</sys:String>
     <sys:String x:Key="StrChkCompanionLan">Permitir celular en Wi-Fi (LAN)</sys:String>
     <sys:String x:Key="StrChkExternalBridge">Puente HUD externo en juego (Pantalla Completa)</sys:String>
+    <sys:String x:Key="StrHudWidgetsSection">📌 TEXTOS Y WIDGETS EN JUEGO (HUD MODULAR · ANTI-CHEAT SAFE)</sys:String>
+    <sys:String x:Key="StrHudWidgetsSub">Muestra textos fijos, indicadores o checklists sobre el juego con ventana Win32 transparente al mouse (0% GPU, sin inyección ni hooks).</sys:String>
+    <sys:String x:Key="StrLblWidgetKind">Tipo:</sys:String>
+    <sys:String x:Key="StrLblWidgetTitle">Título:</sys:String>
+    <sys:String x:Key="StrLblWidgetBody">Texto / Valor:</sys:String>
+    <sys:String x:Key="StrLblWidgetColor">Color:</sys:String>
+    <sys:String x:Key="StrCmbWKindText">📝 Texto fijo</sys:String>
+    <sys:String x:Key="StrCmbWKindBadge">🏷 Indicador / Badge</sys:String>
+    <sys:String x:Key="StrCmbWKindChecklist">☑ Checklist (1 ítem por línea)</sys:String>
+    <sys:String x:Key="StrCmbWKindStatus">⚡ Franja de estado</sys:String>
+    <sys:String x:Key="StrBtnAddWidget">+ Fijar en HUD</sys:String>
+    <sys:String x:Key="StrBtnToggleWidget">👁 Mostrar / Ocultar</sys:String>
+    <sys:String x:Key="StrBtnDeleteWidget">🗑 Quitar</sys:String>
     <sys:String x:Key="StrLblOverlayStyle">Estilo del Overlay:</sys:String>
     <sys:String x:Key="StrCmbOvTransparent">🫥 Solo texto flotante (sin caja ni bordes)</sys:String>
     <sys:String x:Key="StrCmbOvDiscord">💠 Cápsula translúcida (estilo Discord)</sys:String>
@@ -228,6 +243,8 @@
     <sys:String x:Key="StrBtnRunWizard">🧙 Asistente Inicial</sys:String>
     <sys:String x:Key="StrBtnWhatsNew">🆕 Novedades</sys:String>
     <sys:String x:Key="StrBtnFactoryReset">↺ Ajustes de fábrica</sys:String>
+    <sys:String x:Key="StrChkGpuAcceleration">⚡ Modo GPU acelerado (Overlay Hardware + Buffer 45s)</sys:String>
+    <sys:String x:Key="StrChkLocalHudVision">👁 Visión local pasiva de HUD (&lt;1 ms sin relays)</sys:String>
     <sys:String x:Key="StrSaveBarNote">Los cambios de volumen, velocidad, cartel y voz se aplican en tiempo real al guardar.</sys:String>
     <sys:String x:Key="StrBtnSaveConfig">💾 Guardar y Aplicar Cambios</sys:String>
 </ResourceDictionary>

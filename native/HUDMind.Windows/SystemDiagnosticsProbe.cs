@@ -26,10 +26,14 @@ public static class SystemDiagnosticsProbe
         var items = new List<DiagnosticCheckItem>(8);
 
         bool gpuZero = renderModeLabel.Contains("SoftwareOnly", StringComparison.OrdinalIgnoreCase);
+        bool gpuHw = renderModeLabel.Contains("Hardware", StringComparison.OrdinalIgnoreCase) ||
+                     renderModeLabel.Contains("GPU", StringComparison.OrdinalIgnoreCase);
         items.Add(new DiagnosticCheckItem(
-            "Renderizado UI 0% GPU / Overlay",
-            gpuZero,
-            $"{renderModeLabel} (0% VRAM en GPU de juegos)"));
+            gpuZero ? "Renderizado UI 0% GPU / Overlay" : "Renderizado UI / GPU Acelerado",
+            gpuZero || gpuHw,
+            gpuZero
+                ? $"{renderModeLabel} (0% VRAM en GPU de juegos)"
+                : $"{renderModeLabel} (WPF Hardware + High-FPS Ring Buffer)"));
 
         bool vaultOk = ProfileVaultReader.IsVaultIntegrityHealthy;
         int sealedCount = ProfileVaultReader.GetDefaultProfileEntries().Count;

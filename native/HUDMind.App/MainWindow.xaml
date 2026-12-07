@@ -958,6 +958,10 @@
                                                 <ComboBoxItem Content="🔫 CS2 · Entry Fragger" Tag="cs2_entry" />
                                                 <ComboBoxItem Content="🎯 CS2 · AWPer" Tag="cs2_awp" />
                                                 <ComboBoxItem Content="🛡️ CS2 · Anchor / IGL" Tag="cs2_anchor" />
+                                                <ComboBoxItem Content="🏰 AoE2:DE · 20-Pop Scouts Rush" Tag="aoe2_scouts" />
+                                                <ComboBoxItem Content="🏹 AoE2:DE · 21-Pop Arqueros" Tag="aoe2_archers" />
+                                                <ComboBoxItem Content="👑 AoE2:DE · 26+2 Fast Castle Boom" Tag="aoe2_fast_castle" />
+                                                <ComboBoxItem Content="⚔️ AoE2:DE · Men-at-Arms → Arqueros" Tag="aoe2_maa" />
                                                 <ComboBoxItem Content="⚡ Valorant · Duelista" Tag="val_duelist" />
                                                 <ComboBoxItem Content="🌫️ Valorant · Control / Sentinela" Tag="val_controller" />
                                                 <ComboBoxItem Content="🌲 LoL · Jungla" Tag="lol_jungle" />
@@ -1080,8 +1084,12 @@
                                             <TextBlock Text="{DynamicResource StrSettingsOverlayCard}" Foreground="#22D3EE" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <WrapPanel Margin="0,0,0,8">
-                                            <CheckBox x:Name="ChkEnableOverlay" Content="{DynamicResource StrChkEnableOverlay}" Margin="0,0,20,6" />
+                                            <CheckBox x:Name="ChkEnableOverlay" Content="{DynamicResource StrChkEnableOverlay}" Margin="0,0,20,6" Checked="OverlayCheckboxSettingChanged" Unchecked="OverlayCheckboxSettingChanged" />
                                             <CheckBox x:Name="ChkOverlayFollowMonitor" Content="{DynamicResource StrChkFollowMonitor}" Margin="0,0,20,6" ToolTip="Reubica automáticamente el cartel al monitor donde estés jugando." />
+                                            <CheckBox x:Name="ChkOverlayExcludeCapture" Content="{DynamicResource StrChkExcludeCapture}" Margin="0,0,20,6" Checked="OverlayCheckboxSettingChanged" Unchecked="OverlayCheckboxSettingChanged" ToolTip="Aplica SetWindowDisplayAffinity (WDA_EXCLUDEFROMCAPTURE) sobre la ventana de HUDMind para que la IA no capture su propio overlay." />
+                                            <CheckBox x:Name="ChkShowPinnedHudWidgets" Content="{DynamicResource StrChkPinnedWidgets}" Margin="0,0,20,6" Checked="OverlayCheckboxSettingChanged" Unchecked="OverlayCheckboxSettingChanged" ToolTip="Mantiene visibles sobre el juego tus textos fijos, indicadores y checklists incluso cuando el coach está en silencio." />
+                                            <CheckBox x:Name="ChkEnableGpuAcceleration" Content="{DynamicResource StrChkGpuAcceleration}" Margin="0,0,20,6" Checked="OverlayCheckboxSettingChanged" Unchecked="OverlayCheckboxSettingChanged" ToolTip="Activa renderizado acelerado por GPU (Direct3D WPF) y buffer de video/frames de mayor frecuencia (45s / 15 Hz) sin perder seguridad Anti-Cheat." />
+                                            <CheckBox x:Name="ChkEnableLocalHudVision" Content="{DynamicResource StrChkLocalHudVision}" Margin="0,0,20,6" Checked="OverlayCheckboxSettingChanged" Unchecked="OverlayCheckboxSettingChanged" ToolTip="Analiza píxeles del HUD localmente (&lt;1 ms, pasivo) para estimar indicadores como el boost de Rocket League incluso sin relays externos." />
                                             <CheckBox x:Name="ChkEnableCompanionHud" Content="{DynamicResource StrChkCompanion}" Margin="0,0,20,6" Checked="CompanionHudSettingChanged" Unchecked="CompanionHudSettingChanged" ToolTip="Inicia un mini HUD web local (0% GPU, 0% riesgo anti-cheat) para verlo en otro monitor, OBS Browser Source o el celular." />
                                             <CheckBox x:Name="ChkCompanionLan" Content="{DynamicResource StrChkCompanionLan}" Margin="0,0,20,6" Checked="CompanionHudSettingChanged" Unchecked="CompanionHudSettingChanged" ToolTip="Habilita acceso por red Wi-Fi local usando una URL con clave temporal de sesión." />
                                             <CheckBox x:Name="ChkEnableInGameOverlayBridge" Content="{DynamicResource StrChkExternalBridge}" Margin="0,0,0,6" Checked="InGameOverlayBridgeSettingChanged" Unchecked="InGameOverlayBridgeSettingChanged" ToolTip="Reenvía callouts finales vía WebSocket local (127.0.0.1 RCON) a puentes/mods compatibles del propio juego para ver avisos dentro de pantalla completa exclusiva sin hooks." />
@@ -1153,6 +1161,75 @@
                                             <Slider x:Name="SldOverlayOpacity" Grid.Row="5" Grid.Column="1" Minimum="0.00" Maximum="0.95" TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="SldOverlayVisual_ValueChanged" />
                                             <TextBlock x:Name="LblOverlayOpacity" Grid.Row="5" Grid.Column="2" Text="55%" Foreground="#22D3EE" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0" />
                                         </Grid>
+
+                                        <!-- Modular Pinned In-Game Texts & Widgets Manager (0% GPU, Anti-Cheat Safe) -->
+                                        <Border Background="#07101B" BorderBrush="#183149" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,12,0,0">
+                                            <StackPanel>
+                                                <TextBlock Text="{DynamicResource StrHudWidgetsSection}" Foreground="#22D3EE" FontWeight="Bold" FontSize="11.5" />
+                                                <TextBlock Text="{DynamicResource StrHudWidgetsSub}" Foreground="#8EA4BC" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,8" />
+
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="180" />
+                                                        <ColumnDefinition Width="165" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="115" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                                        <TextBlock Text="{DynamicResource StrLblWidgetKind}" Foreground="#8EA4BC" FontSize="10.5" Margin="0,0,0,3" />
+                                                        <ComboBox x:Name="CmbWidgetKind" SelectedIndex="0">
+                                                            <ComboBoxItem Content="{DynamicResource StrCmbWKindText}" Tag="PinnedText" />
+                                                            <ComboBoxItem Content="{DynamicResource StrCmbWKindBadge}" Tag="MetricBadge" />
+                                                            <ComboBoxItem Content="{DynamicResource StrCmbWKindChecklist}" Tag="Checklist" />
+                                                            <ComboBoxItem Content="{DynamicResource StrCmbWKindStatus}" Tag="StatusStrip" />
+                                                        </ComboBox>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                                        <TextBlock Text="{DynamicResource StrLblWidgetTitle}" Foreground="#8EA4BC" FontSize="10.5" Margin="0,0,0,3" />
+                                                        <TextBox x:Name="TxtWidgetTitle" MaxLength="48" ToolTip="Ej: META, ROTACIÓN, RECORDATORIO" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2" Margin="0,0,8,0">
+                                                        <TextBlock Text="{DynamicResource StrLblWidgetBody}" Foreground="#8EA4BC" FontSize="10.5" Margin="0,0,0,3" />
+                                                        <TextBox x:Name="TxtWidgetBody" MaxLength="280" AcceptsReturn="True" Height="30" VerticalScrollBarVisibility="Auto" ToolTip="Texto visible sobre el juego (en Checklist puedes usar varias líneas)" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="3">
+                                                        <TextBlock Text="{DynamicResource StrLblWidgetColor}" Foreground="#8EA4BC" FontSize="10.5" Margin="0,0,0,3" />
+                                                        <ComboBox x:Name="CmbWidgetAccent" SelectedIndex="0">
+                                                            <ComboBoxItem Content="Cyan" Tag="#22D3EE" />
+                                                            <ComboBoxItem Content="Verde" Tag="#10B981" />
+                                                            <ComboBoxItem Content="Ámbar" Tag="#F59E0B" />
+                                                            <ComboBoxItem Content="Coral" Tag="#FB7185" />
+                                                            <ComboBoxItem Content="Violeta" Tag="#A78BFA" />
+                                                        </ComboBox>
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                                    <Button x:Name="BtnAddOverlayWidget" Content="{DynamicResource StrBtnAddWidget}" Background="#086F83" BorderBrush="#22D3EE" Padding="12,4" Margin="0,0,6,0" Click="BtnAddOverlayWidget_Click" />
+                                                    <Button x:Name="BtnToggleOverlayWidget" Content="{DynamicResource StrBtnToggleWidget}" Padding="10,4" Margin="0,0,6,0" Click="BtnToggleOverlayWidget_Click" />
+                                                    <Button x:Name="BtnDeleteOverlayWidget" Content="{DynamicResource StrBtnDeleteWidget}" Background="#7F1D1D" BorderBrush="#EF4444" Padding="10,4" Click="BtnDeleteOverlayWidget_Click" />
+                                                </StackPanel>
+
+                                                <ListBox x:Name="LstOverlayWidgets"
+                                                         MaxHeight="110"
+                                                         Background="#050910"
+                                                         BorderBrush="#1A2C40"
+                                                         BorderThickness="1"
+                                                         Foreground="#E2E8F0">
+                                                    <ListBox.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <DockPanel Margin="3,2">
+                                                                <TextBlock DockPanel.Dock="Right" Text="{Binding StateLabel}" Foreground="#94A3B8" FontFamily="Consolas" FontSize="10.5" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <Border Width="4" CornerRadius="2" Background="{Binding AccentHex}" Margin="0,1,8,1" />
+                                                                    <TextBlock Text="{Binding Summary}" Foreground="#F1F5F9" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                                                                </StackPanel>
+                                                            </DockPanel>
+                                                        </DataTemplate>
+                                                    </ListBox.ItemTemplate>
+                                                </ListBox>
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </Border>
 

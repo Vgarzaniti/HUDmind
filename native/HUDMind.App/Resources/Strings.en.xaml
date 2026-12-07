@@ -188,9 +188,24 @@
     <sys:String x:Key="StrBtnPreviewOverlay">👁 Test HUD + Voice</sys:String>
     <sys:String x:Key="StrChkEnableOverlay">Show in-game floating overlay (click-through)</sys:String>
     <sys:String x:Key="StrChkFollowMonitor">Follow active game monitor</sys:String>
+    <sys:String x:Key="StrChkExcludeCapture">Hide overlay from screen capture / AI (anti-loop)</sys:String>
+    <sys:String x:Key="StrChkPinnedWidgets">Show pinned texts &amp; widgets over the game</sys:String>
     <sys:String x:Key="StrChkCompanion">Companion Web HUD (Fullscreen / 2nd Screen)</sys:String>
     <sys:String x:Key="StrChkCompanionLan">Allow mobile on Wi-Fi (LAN)</sys:String>
     <sys:String x:Key="StrChkExternalBridge">External in-game HUD bridge (Fullscreen)</sys:String>
+    <sys:String x:Key="StrHudWidgetsSection">📌 IN-GAME TEXTS &amp; WIDGETS (MODULAR HUD · ANTI-CHEAT SAFE)</sys:String>
+    <sys:String x:Key="StrHudWidgetsSub">Displays pinned notes, badges, or checklists over your game via a click-through Win32 layer (0% GPU, zero injection or hooks).</sys:String>
+    <sys:String x:Key="StrLblWidgetKind">Type:</sys:String>
+    <sys:String x:Key="StrLblWidgetTitle">Title:</sys:String>
+    <sys:String x:Key="StrLblWidgetBody">Text / Value:</sys:String>
+    <sys:String x:Key="StrLblWidgetColor">Color:</sys:String>
+    <sys:String x:Key="StrCmbWKindText">📝 Pinned Text</sys:String>
+    <sys:String x:Key="StrCmbWKindBadge">🏷 Metric / Badge</sys:String>
+    <sys:String x:Key="StrCmbWKindChecklist">☑ Checklist (1 item per line)</sys:String>
+    <sys:String x:Key="StrCmbWKindStatus">⚡ Status Strip</sys:String>
+    <sys:String x:Key="StrBtnAddWidget">+ Pin to HUD</sys:String>
+    <sys:String x:Key="StrBtnToggleWidget">👁 Show / Hide</sys:String>
+    <sys:String x:Key="StrBtnDeleteWidget">🗑 Remove</sys:String>
     <sys:String x:Key="StrLblOverlayStyle">Overlay Style:</sys:String>
     <sys:String x:Key="StrCmbOvTransparent">🫥 Floating Text Only (borderless)</sys:String>
     <sys:String x:Key="StrCmbOvDiscord">💠 Translucent Pill (Discord style)</sys:String>
@@ -228,6 +243,8 @@
     <sys:String x:Key="StrBtnRunWizard">🧙 Setup Wizard</sys:String>
     <sys:String x:Key="StrBtnWhatsNew">🆕 What's New</sys:String>
     <sys:String x:Key="StrBtnFactoryReset">↺ Factory Reset</sys:String>
+    <sys:String x:Key="StrChkGpuAcceleration">⚡ GPU Accelerated Mode (Hardware Overlay + 45s Buffer)</sys:String>
+    <sys:String x:Key="StrChkLocalHudVision">👁 Passive Local HUD Vision (&lt;1 ms, no relays needed)</sys:String>
     <sys:String x:Key="StrSaveBarNote">Volume, speech rate, overlay, and voice changes apply live when you save.</sys:String>
     <sys:String x:Key="StrBtnSaveConfig">💾 Save &amp; Apply Changes</sys:String>
 </ResourceDictionary>
