@@ -120,6 +120,8 @@ También podés iniciar directamente con [HUDMind.bat](HUDMind.bat).
 | Requisitos de Software (SRS IEEE 29148) | [docs/srs.es.md](docs/srs.es.md) | [docs/srs.en.md](docs/srs.en.md) |
 | Plan y Reporte de Pruebas (IEEE 29119) | [docs/test_plan_ieee29119.es.md](docs/test_plan_ieee29119.es.md) | [docs/test_plan_ieee29119.en.md](docs/test_plan_ieee29119.en.md) |
 | Guía de Perfiles de Juegos | [docs/game_profiles_guide.es.md](docs/game_profiles_guide.es.md) | [docs/game_profiles_guide.en.md](docs/game_profiles_guide.en.md) |
+| Community Pack & Model Hub (`.hudpack`) | [community-hub/README.es.md](community-hub/README.es.md) | [community-hub/README.en.md](community-hub/README.en.md) |
+| Cumplimiento ISO / IEEE / IEC | [docs/standards_compliance.es.md](docs/standards_compliance.es.md) | [docs/standards_compliance.en.md](docs/standards_compliance.en.md) |
 | Política de Seguridad | [SECURITY.es.md](SECURITY.es.md) | [SECURITY.en.md](SECURITY.en.md) |
 
 ---
