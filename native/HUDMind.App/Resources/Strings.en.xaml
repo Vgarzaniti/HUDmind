@@ -245,6 +245,20 @@
     <sys:String x:Key="StrBtnFactoryReset">↺ Factory Reset</sys:String>
     <sys:String x:Key="StrChkGpuAcceleration">⚡ GPU Accelerated Mode (Hardware Overlay + 45s Buffer)</sys:String>
     <sys:String x:Key="StrChkLocalHudVision">👁 Passive Local HUD Vision (&lt;1 ms, no relays needed)</sys:String>
+    <sys:String x:Key="StrBtnCommunityHub">🌐 Community Hub (.hudpack)</sys:String>
+    <sys:String x:Key="StrBtnModeSimpleActive">✨ Simple View</sys:String>
+    <sys:String x:Key="StrBtnModeAdvancedActive">⚙ Advanced View</sys:String>
+    <sys:String x:Key="StrSimpleQuickGuide">① Pick your game above  →  ② Choose how the coach talks to you  →  ③ Press Start Coach (Alt+1..5 switches tabs · Ctrl + / - zooms text)</sys:String>
+    <sys:String x:Key="StrSettingsAccessCard">♿ ACCESSIBILITY, CONTRAST &amp; SIMPLE VIEW (WCAG 2.1 AA / AAA)</sys:String>
+    <sys:String x:Key="StrSettingsAccessDesc">Designed for non-technical players and comfortable reading for low-vision users or screen readers (Windows Narrator / NVDA / JAWS).</sys:String>
+    <sys:String x:Key="StrLblUiTheme">Visual Theme &amp; Contrast:</sys:String>
+    <sys:String x:Key="StrCmbThemeModernDark">🌙 Modern Dark (WCAG AA · Eye-Friendly)</sys:String>
+    <sys:String x:Key="StrCmbThemeHcDark">⬛ High Contrast Dark (WCAG AAA · Yellow/White)</sys:String>
+    <sys:String x:Key="StrCmbThemeHcLight">⬜ High Contrast Light (WCAG AAA · White Canvas)</sys:String>
+    <sys:String x:Key="StrLblUiFontScale">Text &amp; Interface Size:</sys:String>
+    <sys:String x:Key="StrChkSimpleUiMode">✨ Simple View (hide technical power-user selectors on the home screen)</sys:String>
+    <sys:String x:Key="StrChkSpeakUiAnnouncements">🔊 Speak UI status changes and notifications aloud</sys:String>
+    <sys:String x:Key="StrLblAccessShortcuts">Accessibility shortcuts: Tab (visible focus ring) · Alt+1..5 (jump tabs) · Ctrl + / Ctrl - / Ctrl 0 (zoom text)</sys:String>
     <sys:String x:Key="StrSaveBarNote">Volume, speech rate, overlay, and voice changes apply live when you save.</sys:String>
     <sys:String x:Key="StrBtnSaveConfig">💾 Save &amp; Apply Changes</sys:String>
 </ResourceDictionary>

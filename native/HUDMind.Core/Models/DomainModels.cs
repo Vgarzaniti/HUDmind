@@ -439,6 +439,18 @@ public sealed class UserConfig
     [JsonPropertyName("external_tools_directory")]
     public string ExternalToolsDirectory { get; set; } = string.Empty;
 
+    [JsonPropertyName("ui_theme_mode")]
+    public string UiThemeMode { get; set; } = "modern_dark"; // modern_dark | high_contrast_dark | high_contrast_light
+
+    [JsonPropertyName("ui_font_scale")]
+    public double UiFontScale { get; set; } = 1.0; // 1.0 .. 1.5
+
+    [JsonPropertyName("simple_ui_mode")]
+    public bool SimpleUiMode { get; set; } = true;
+
+    [JsonPropertyName("speak_ui_announcements")]
+    public bool SpeakUiAnnouncements { get; set; } = false;
+
     [JsonIgnore]
     public string PreviousMatchFocus { get; set; } = string.Empty;
 
@@ -506,6 +518,10 @@ public sealed class UserConfig
         EnableLocalHudVision = source.EnableLocalHudVision;
         PreferredAoe2BuildOrder = string.IsNullOrWhiteSpace(source.PreferredAoe2BuildOrder) ? "auto" : source.PreferredAoe2BuildOrder.Trim();
         ExternalToolsDirectory = (source.ExternalToolsDirectory ?? string.Empty).Trim();
+        UiThemeMode = NormalizeUiThemeMode(source.UiThemeMode);
+        UiFontScale = Math.Clamp(source.UiFontScale <= 0 ? 1.0 : source.UiFontScale, 1.0, 1.5);
+        SimpleUiMode = source.SimpleUiMode;
+        SpeakUiAnnouncements = source.SpeakUiAnnouncements;
         RuntimeTrendSummary = source.RuntimeTrendSummary;
         HasCompletedOnboarding = source.HasCompletedOnboarding;
         HotkeyTogglePause = source.HotkeyTogglePause;
@@ -537,6 +553,14 @@ public sealed class UserConfig
         RuntimeTiltRisk = source.RuntimeTiltRisk;
         SetCommunicationMode(source.CommunicationMode);
     }
+
+    public static string NormalizeUiThemeMode(string? mode) =>
+        (mode ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "high_contrast_dark" or "hc_dark" => "high_contrast_dark",
+            "high_contrast_light" or "hc_light" => "high_contrast_light",
+            _ => "modern_dark"
+        };
 
     /// <summary>
     /// Restores UI, overlay, voice, hotkey, and capture preferences to factory defaults

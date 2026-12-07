@@ -21,38 +21,38 @@
                 </Border>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="38"
-                            Height="38"
-                            CornerRadius="8"
-                            Background="#092130"
-                            BorderBrush="#22D3EE"
-                            BorderThickness="1"
+                    <Border Width="40"
+                            Height="40"
+                            CornerRadius="9"
+                            Background="{DynamicResource BgWell}"
+                            BorderBrush="{DynamicResource AccentBlue}"
+                            BorderThickness="1.2"
                             Margin="0,0,11,0"
                             VerticalAlignment="Center">
                         <Path Data="M6,9 L10,9 L10,5 L14,5 L14,9 L18,9 L18,15 L14,15 L14,19 L10,19 L10,15 L6,15 Z"
                               Stretch="Uniform"
                               Width="18"
                               Height="18"
-                              Fill="#22D3EE"
+                              Fill="{DynamicResource AccentBlue}"
                               HorizontalAlignment="Center"
                               VerticalAlignment="Center" />
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="{DynamicResource StrBannerHeaderGame}"
-                                   Foreground="#22D3EE"
-                                   FontSize="9.5"
+                                   Foreground="{DynamicResource AccentBlue}"
+                                   FontSize="10"
                                    FontWeight="Bold"
                                    Margin="0,0,0,1" />
                         <TextBlock x:Name="StatActiveGame"
                                    Text="Esperando juego"
-                                   FontSize="15.5"
+                                   FontSize="16"
                                    FontWeight="Bold"
-                                   Foreground="#F8FAFC"
+                                   Foreground="{DynamicResource FgText}"
                                    TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="TxtProfileMeta"
                                    Text="Auto-Detectar listo · 0% GPU pasivo"
-                                   FontSize="11"
-                                   Foreground="#8EA4BC"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource FgMuted}"
                                    TextTrimming="CharacterEllipsis"
                                    Margin="0,1,0,0" />
                     </StackPanel>
@@ -61,22 +61,22 @@
 
             <!-- Compact Telemetry Inset Tiles -->
             <UniformGrid Columns="3">
-                <Border Background="#070C13" CornerRadius="7" Padding="10,7" Margin="0,0,8,0" BorderBrush="#142537" BorderThickness="1">
+                <Border Background="{DynamicResource BgWell}" CornerRadius="8" Padding="10,8" Margin="0,0,8,0" BorderBrush="{DynamicResource BorderDark}" BorderThickness="1">
                     <StackPanel>
-                        <TextBlock x:Name="LblAiCardTitle" Text="VELOCIDAD DE RESPUESTA" FontSize="9.5" Foreground="#7A92AA" FontWeight="Bold" />
-                        <TextBlock x:Name="StatAiMs" Text="—" FontSize="15.5" FontWeight="Bold" Foreground="#10B981" Margin="0,2,0,0" />
+                        <TextBlock x:Name="LblAiCardTitle" Text="VELOCIDAD DE RESPUESTA" FontSize="10" Foreground="{DynamicResource FgMuted}" FontWeight="Bold" />
+                        <TextBlock x:Name="StatAiMs" Text="—" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource AccentGreen}" Margin="0,2,0,0" />
                     </StackPanel>
                 </Border>
-                <Border Background="#070C13" CornerRadius="7" Padding="10,7" Margin="0,0,8,0" BorderBrush="#142537" BorderThickness="1">
+                <Border Background="{DynamicResource BgWell}" CornerRadius="8" Padding="10,8" Margin="0,0,8,0" BorderBrush="{DynamicResource BorderDark}" BorderThickness="1">
                     <StackPanel>
-                        <TextBlock x:Name="LblVoiceCardTitle" Text="VOZ Y MICRÓFONO" FontSize="9.5" Foreground="#7A92AA" FontWeight="Bold" />
-                        <TextBlock x:Name="StatVoiceMs" Text="Listo" FontSize="15.5" FontWeight="Bold" Foreground="#22D3EE" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        <TextBlock x:Name="LblVoiceCardTitle" Text="VOZ Y MICRÓFONO" FontSize="10" Foreground="{DynamicResource FgMuted}" FontWeight="Bold" />
+                        <TextBlock x:Name="StatVoiceMs" Text="Listo" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource AccentBlue}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                     </StackPanel>
                 </Border>
-                <Border Background="#070C13" CornerRadius="7" Padding="10,7" BorderBrush="#142537" BorderThickness="1">
+                <Border Background="{DynamicResource BgWell}" CornerRadius="8" Padding="10,8" BorderBrush="{DynamicResource BorderDark}" BorderThickness="1">
                     <StackPanel>
-                        <TextBlock Text="{DynamicResource StrBannerCardInterventions}" FontSize="9.5" Foreground="#7A92AA" FontWeight="Bold" />
-                        <TextBlock x:Name="StatInterventions" Text="0" FontSize="15.5" FontWeight="Bold" Foreground="#E2E8F0" Margin="0,2,0,0" />
+                        <TextBlock Text="{DynamicResource StrBannerCardInterventions}" FontSize="10" Foreground="{DynamicResource FgMuted}" FontWeight="Bold" />
+                        <TextBlock x:Name="StatInterventions" Text="0" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource FgText}" Margin="0,2,0,0" />
                     </StackPanel>
                 </Border>
             </UniformGrid>

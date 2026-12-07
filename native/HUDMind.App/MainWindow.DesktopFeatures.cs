@@ -1,6 +1,9 @@
+using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using HUDMind.App.Controls;
@@ -183,9 +186,28 @@ public partial class MainWindow
             return;
 
         TxtToastMessage.Text = message;
-        ToastBanner.Background = CreateStaticFrozenBrush(isWarning ? "#3B1D0A" : "#0B2D3E");
-        ToastBanner.BorderBrush = CreateStaticFrozenBrush(isWarning ? "#F59E0B" : "#22D3EE");
+        bool isHcLight = string.Equals(UserConfig.NormalizeUiThemeMode(_config?.UiThemeMode), "high_contrast_light", StringComparison.Ordinal);
+        bool isHcDark = string.Equals(UserConfig.NormalizeUiThemeMode(_config?.UiThemeMode), "high_contrast_dark", StringComparison.Ordinal);
+        if (isHcLight)
+        {
+            ToastBanner.Background = CreateStaticFrozenBrush(isWarning ? "#FEF3C7" : "#EFF6FF");
+            ToastBanner.BorderBrush = CreateStaticFrozenBrush(isWarning ? "#B45309" : "#0044CC");
+            TxtToastMessage.Foreground = CreateStaticFrozenBrush("#090D16");
+        }
+        else if (isHcDark)
+        {
+            ToastBanner.Background = CreateStaticFrozenBrush("#000000");
+            ToastBanner.BorderBrush = CreateStaticFrozenBrush(isWarning ? "#FACC15" : "#FFE600");
+            TxtToastMessage.Foreground = CreateStaticFrozenBrush("#FFFFFF");
+        }
+        else
+        {
+            ToastBanner.Background = CreateStaticFrozenBrush(isWarning ? "#3B1D0A" : "#0B2D3E");
+            ToastBanner.BorderBrush = CreateStaticFrozenBrush(isWarning ? "#F59E0B" : "#22D3EE");
+            TxtToastMessage.Foreground = CreateStaticFrozenBrush("#ECFEFF");
+        }
         ToastBanner.Visibility = Visibility.Visible;
+        AnnounceUiEvent(message);
 
         if (_toastTimer is null)
         {
@@ -352,6 +374,7 @@ public partial class MainWindow
         RefreshHistoryDashboardUi();
         UpdateOverlaySliderLabels();
         RefreshOverlayWidgetsListUi();
+        ApplyAccessibilityFromConfig();
         ConfigureOverlayFromCurrentConfig();
     }
 
@@ -383,6 +406,29 @@ public partial class MainWindow
         var (ver, _) = GitHubReleaseUpdateService.GetCurrentAppVersion();
         var (title, body) = AppReleaseHighlights.GetReleaseNotes(ver, AppLocalizationService.IsEnglish);
         PersonalAccountDialogs.ShowWhatsNewDialog(this, title, body);
+    }
+
+    private void BtnOpenCommunityHub_Click(object sender, RoutedEventArgs e)
+    {
+        var selectedId = CmbRulesGame?.SelectedValue?.ToString() ?? CmbGameProfile?.SelectedValue?.ToString();
+        CommunityHubDialog.ShowDialog(
+            this,
+            _repo,
+            GetProfilesSnapshot(),
+            selectedId,
+            onPacksChanged: () =>
+            {
+                var reloaded = _repo.LoadProfiles();
+                lock (_profilesLock)
+                {
+                    _profiles.Clear();
+                    _profiles.AddRange(reloaded);
+                }
+                RefreshProfilePickers(selectMainId: CmbGameProfile?.SelectedValue?.ToString(), selectRulesId: selectedId);
+                ShowToast(AppLocalizationService.T(
+                    "🌐 Packs comunitarios actualizados en el RAG táctico.",
+                    "🌐 Community packs refreshed in tactical RAG."));
+            });
     }
 
     private void MaybeLaunchFirstRunWizardOnStartup()
@@ -674,7 +720,7 @@ public partial class MainWindow
                 Text = AppLocalizationService.T(
                     "Sin fugas tácticas registradas para este filtro todavía. HUDMind las detectará automáticamente cuando juegues con telemetría o visión.",
                     "No repeated tactical leaks recorded for this filter yet. HUDMind detects them automatically while you play."),
-                Foreground = CreateStaticFrozenBrush("#8EA4BC"),
+                Foreground = ResolveThemeBrush("FgMuted", "#8EA4BC"),
                 FontSize = 11.5,
                 TextWrapping = TextWrapping.Wrap
             });
@@ -717,7 +763,7 @@ public partial class MainWindow
             head.Children.Add(new TextBlock
             {
                 Text = label,
-                Foreground = CreateStaticFrozenBrush("#E2E8F0"),
+                Foreground = ResolveThemeBrush("FgText", "#E2E8F0"),
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 11.5,
                 TextTrimming = TextTrimming.CharacterEllipsis
@@ -730,7 +776,7 @@ public partial class MainWindow
                 Maximum = maxVal,
                 Value = cur,
                 Height = 6,
-                Background = CreateStaticFrozenBrush("#07101B"),
+                Background = ResolveThemeBrush("BgWell", "#07101B"),
                 Foreground = CreateStaticFrozenBrush(prev > 0 && cur <= prev ? "#10B981" : "#F59E0B"),
                 BorderThickness = new Thickness(0)
             };
@@ -974,10 +1020,300 @@ public partial class MainWindow
         ShowToast(AppLocalizationService.T("🗑 Widget quitado del HUD.", "🗑 Widget removed from HUD."));
     }
 
+    private static System.Windows.Media.Brush ResolveThemeBrush(string key, string fallbackHex) =>
+        System.Windows.Application.Current?.TryFindResource(key) as System.Windows.Media.Brush
+        ?? CreateStaticFrozenBrush(fallbackHex);
+
     private static SolidColorBrush CreateStaticFrozenBrush(string hex)
     {
         var b = new SolidColorBrush((MediaColor)MediaColorConverter.ConvertFromString(hex));
         b.Freeze();
         return b;
+    }
+
+    private static string NormalizeUiFontScaleTag(double scale) =>
+        scale switch
+        {
+            >= 1.42 => "1.50",
+            >= 1.22 => "1.30",
+            >= 1.07 => "1.15",
+            _ => "1.0"
+        };
+
+    private void ApplyAccessibilityFromConfig()
+    {
+        if (_config is null)
+            return;
+
+        string theme = UserConfig.NormalizeUiThemeMode(_config.UiThemeMode);
+        double scale = Math.Clamp(_config.UiFontScale <= 0 ? 1.0 : _config.UiFontScale, 1.0, 1.5);
+        _config.UiThemeMode = theme;
+        _config.UiFontScale = scale;
+
+        AppAccessibilityService.ApplyTheme(theme);
+        AppAccessibilityService.ApplyScale(RootShellGrid, scale);
+
+        bool simple = _config.SimpleUiMode;
+        if (SimpleGuideBanner is not null)
+            SimpleGuideBanner.Visibility = simple ? Visibility.Visible : Visibility.Collapsed;
+        if (AdvancedObserverControls is not null)
+            AdvancedObserverControls.Visibility = simple ? Visibility.Collapsed : Visibility.Visible;
+        if (BtnToggleSimpleMode is not null)
+        {
+            BtnToggleSimpleMode.Content = AppLocalizationService.Get(
+                simple ? "StrBtnModeSimpleActive" : "StrBtnModeAdvancedActive",
+                simple ? "✨ Vista Simple" : "⚙ Vista Avanzada");
+        }
+        if (BtnQuickContrast is not null)
+        {
+            string themeLabel = theme switch
+            {
+                "high_contrast_dark" => AppLocalizationService.T("Alto Contraste Oscuro (AAA)", "High Contrast Dark (AAA)"),
+                "high_contrast_light" => AppLocalizationService.T("Alto Contraste Claro (AAA)", "High Contrast Light (AAA)"),
+                _ => AppLocalizationService.T("Oscuro Moderno (AA)", "Modern Dark (AA)")
+            };
+            AutomationProperties.SetName(
+                BtnQuickContrast,
+                AppLocalizationService.T($"Cambiar contraste visual. Tema actual: {themeLabel}", $"Cycle visual contrast. Current theme: {themeLabel}"));
+        }
+    }
+
+    private void AnnounceUiEvent(string message, bool speakIfEnabled = true)
+    {
+        if (_shutdownComplete || string.IsNullOrWhiteSpace(message))
+            return;
+
+        AppAccessibilityService.AnnounceToScreenReader(ScreenReaderLiveRegion, message);
+
+        if (speakIfEnabled &&
+            _config?.SpeakUiAnnouncements == true &&
+            !_smokeMode &&
+            !_closingInProgress &&
+            !_coordinator.IsRunning)
+        {
+            SpeakWithSharedVoiceAsync(message);
+        }
+    }
+
+    private void BtnToggleSimpleMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (_config is null)
+            return;
+
+        _config.SimpleUiMode = !_config.SimpleUiMode;
+        _syncingUi = true;
+        try
+        {
+            if (ChkSimpleUiMode is not null)
+                ChkSimpleUiMode.IsChecked = _config.SimpleUiMode;
+        }
+        finally
+        {
+            _syncingUi = false;
+        }
+
+        ApplyAccessibilityFromConfig();
+        _repo.SaveUserConfig(_config);
+        ShowToast(_config.SimpleUiMode
+            ? AppLocalizationService.T("✨ Vista Simple activada: pantalla limpia con guía en 3 pasos.", "✨ Simple View enabled: clean layout with 3-step guide.")
+            : AppLocalizationService.T("⚙ Vista Avanzada activada: todos los controles técnicos visibles.", "⚙ Advanced View enabled: all technical controls visible."));
+    }
+
+    private void BtnQuickContrast_Click(object sender, RoutedEventArgs e)
+    {
+        if (_config is null)
+            return;
+
+        string nextTheme = UserConfig.NormalizeUiThemeMode(_config.UiThemeMode) switch
+        {
+            "modern_dark" => "high_contrast_dark",
+            "high_contrast_dark" => "high_contrast_light",
+            _ => "modern_dark"
+        };
+
+        _config.UiThemeMode = nextTheme;
+        _syncingUi = true;
+        try
+        {
+            if (CmbUiTheme is not null)
+                SelectByTag(CmbUiTheme, nextTheme);
+        }
+        finally
+        {
+            _syncingUi = false;
+        }
+
+        ApplyAccessibilityFromConfig();
+        _repo.SaveUserConfig(_config);
+
+        string label = nextTheme switch
+        {
+            "high_contrast_dark" => AppLocalizationService.T("⬛ Alto Contraste Oscuro (WCAG AAA) activado.", "⬛ High Contrast Dark (WCAG AAA) enabled."),
+            "high_contrast_light" => AppLocalizationService.T("⬜ Alto Contraste Claro (WCAG AAA) activado.", "⬜ High Contrast Light (WCAG AAA) enabled."),
+            _ => AppLocalizationService.T("🌙 Oscuro Moderno (WCAG AA) activado.", "🌙 Modern Dark (WCAG AA) enabled.")
+        };
+        ShowToast(label);
+    }
+
+    private void CmbUiTheme_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingUi || _config is null || CmbUiTheme is null)
+            return;
+
+        _config.UiThemeMode = UserConfig.NormalizeUiThemeMode(GetSelectedTag(CmbUiTheme, "modern_dark"));
+        ApplyAccessibilityFromConfig();
+        _repo.SaveUserConfig(_config);
+
+        string label = _config.UiThemeMode switch
+        {
+            "high_contrast_dark" => AppLocalizationService.T("⬛ Tema aplicado: Alto Contraste Oscuro (WCAG AAA).", "⬛ Theme applied: High Contrast Dark (WCAG AAA)."),
+            "high_contrast_light" => AppLocalizationService.T("⬜ Tema aplicado: Alto Contraste Claro (WCAG AAA).", "⬜ Theme applied: High Contrast Light (WCAG AAA)."),
+            _ => AppLocalizationService.T("🌙 Tema aplicado: Oscuro Moderno (WCAG AA).", "🌙 Theme applied: Modern Dark (WCAG AA).")
+        };
+        ShowToast(label);
+    }
+
+    private void CmbUiFontScale_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingUi || _config is null || CmbUiFontScale is null)
+            return;
+
+        var raw = GetSelectedTag(CmbUiFontScale, "1.0");
+        double parsed = double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var val)
+            ? Math.Clamp(val, 1.0, 1.5)
+            : 1.0;
+
+        _config.UiFontScale = parsed;
+        ApplyAccessibilityFromConfig();
+        _repo.SaveUserConfig(_config);
+        ShowToast(AppLocalizationService.T(
+            $"🔍 Tamaño de texto e interfaz ajustado al {(int)Math.Round(parsed * 100)}%.",
+            $"🔍 Text & UI zoom set to {(int)Math.Round(parsed * 100)}%."));
+    }
+
+    private void AccessibilityCheckboxChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncingUi || _config is null)
+            return;
+
+        if (ChkSimpleUiMode is not null)
+            _config.SimpleUiMode = ChkSimpleUiMode.IsChecked == true;
+        if (ChkSpeakUiAnnouncements is not null)
+            _config.SpeakUiAnnouncements = ChkSpeakUiAnnouncements.IsChecked == true;
+
+        ApplyAccessibilityFromConfig();
+        _repo.SaveUserConfig(_config);
+
+        if (ReferenceEquals(sender, ChkSpeakUiAnnouncements))
+        {
+            ShowToast(_config.SpeakUiAnnouncements
+                ? AppLocalizationService.T("🔊 Lectura en voz alta de la interfaz activada.", "🔊 Spoken UI announcements enabled.")
+                : AppLocalizationService.T("🔇 Lectura en voz alta de la interfaz desactivada.", "🔇 Spoken UI announcements disabled."));
+        }
+        else if (ReferenceEquals(sender, ChkSimpleUiMode))
+        {
+            ShowToast(_config.SimpleUiMode
+                ? AppLocalizationService.T("✨ Vista Simple activada.", "✨ Simple View enabled.")
+                : AppLocalizationService.T("⚙ Vista Avanzada activada.", "⚙ Advanced View enabled."));
+        }
+    }
+
+    private void StepUiFontScale(double delta, bool reset = false)
+    {
+        if (_config is null)
+            return;
+
+        double[] stops = [1.0, 1.15, 1.30, 1.50];
+        double next;
+        if (reset)
+        {
+            next = 1.0;
+        }
+        else
+        {
+            int idx = 0;
+            double bestDist = double.MaxValue;
+            for (int i = 0; i < stops.Length; i++)
+            {
+                double d = Math.Abs(stops[i] - _config.UiFontScale);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    idx = i;
+                }
+            }
+            int targetIdx = Math.Clamp(idx + (delta > 0 ? 1 : -1), 0, stops.Length - 1);
+            next = stops[targetIdx];
+        }
+
+        _config.UiFontScale = next;
+        _syncingUi = true;
+        try
+        {
+            if (CmbUiFontScale is not null)
+                SelectByTag(CmbUiFontScale, NormalizeUiFontScaleTag(next));
+        }
+        finally
+        {
+            _syncingUi = false;
+        }
+
+        ApplyAccessibilityFromConfig();
+        _repo.SaveUserConfig(_config);
+        ShowToast(AppLocalizationService.T(
+            $"🔍 Zoom de interfaz: {(int)Math.Round(next * 100)}%.",
+            $"🔍 UI zoom: {(int)Math.Round(next * 100)}%."));
+    }
+
+    private void MainWindow_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (_shutdownComplete || _smokeMode)
+            return;
+
+        var mods = Keyboard.Modifiers;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+
+        if ((mods & ModifierKeys.Control) == ModifierKeys.Control && (mods & ModifierKeys.Alt) == 0)
+        {
+            if (key is Key.OemPlus or Key.Add)
+            {
+                StepUiFontScale(+0.15);
+                e.Handled = true;
+                return;
+            }
+            if (key is Key.OemMinus or Key.Subtract)
+            {
+                StepUiFontScale(-0.15);
+                e.Handled = true;
+                return;
+            }
+            if (key is Key.D0 or Key.NumPad0)
+            {
+                StepUiFontScale(0, reset: true);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        if ((mods & ModifierKeys.Alt) == ModifierKeys.Alt && (mods & ModifierKeys.Control) == 0)
+        {
+            (System.Windows.Controls.RadioButton? targetNav, string esName, string enName) = key switch
+            {
+                Key.D1 or Key.NumPad1 => (NavCoach, "Sección Observador en vivo", "Live Observer section"),
+                Key.D2 or Key.NumPad2 => (NavAccounts, "Sección Proveedores de Inteligencia Artificial", "AI Providers section"),
+                Key.D3 or Key.NumPad3 => (NavGames, "Sección Juegos y Community Hub", "Games and Community Hub section"),
+                Key.D4 or Key.NumPad4 => (NavHistory, "Sección Historial y Progreso", "History and Progress section"),
+                Key.D5 or Key.NumPad5 => (NavSettings, "Sección Accesibilidad, Voz y Ajustes", "Accessibility, Voice and Settings section"),
+                _ => (null, string.Empty, string.Empty)
+            };
+
+            if (targetNav is not null)
+            {
+                targetNav.IsChecked = true;
+                targetNav.Focus();
+                AnnounceUiEvent(AppLocalizationService.T(esName, enName));
+                e.Handled = true;
+            }
+        }
     }
 }

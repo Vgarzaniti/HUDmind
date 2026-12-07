@@ -31,7 +31,8 @@ public static class AppReleaseHighlights
                 "• 🧠 OpenCode Go + Contextual Tactical RAG & SIMD Vector Memory: native OpenCode Go HUD vision + `/embeddings` support, phase/role/rank-aware RAG, and 200-match statistical trend analytics in History.\n" +
                 "• 📌 Extensible Anti-Cheat-Safe HUD Widgets & Capture Exclusion: pin notes, checklists, status strips, and live telemetry badges over your game with `WDA_EXCLUDEFROMCAPTURE` anti-feedback protection.\n" +
                 "• 🎮 Pro Modular Coaching for Rocket League, CS2, AoE2:DE & Any Game: pre-goal/pre-death clip micro-reviews, live C4 40s & AoE2 Build-Order HUDs, built-in `.replay`/`.dem`/`.aoe2record` parsers (+ optional pro sidecars), and Universal fallback.\n" +
-                "• ⚡ Opt-In GPU Mode, Passive Local HUD Vision, `.hudmind` Backups & WinGet: toggle Hardware WPF + 45s ring buffer, sub-1ms passive RL boost pixel reading, double-click `.hudmind` restore, and updated WinGet manifests."
+                "• ⚡ Opt-In GPU Mode, Passive Local HUD Vision, `.hudmind` Backups & WinGet: toggle Hardware WPF + 45s ring buffer, sub-1ms passive RL boost pixel reading, double-click `.hudmind` restore, and updated WinGet manifests.\n" +
+                "• 🌐 Community Pack Hub (`.hudpack`) + Simple View & WCAG 2.1 AA/AAA Accessibility: browse, rate (👍/👎), export & install SHA-256-verified packs, toggle Simple vs Advanced View, High Contrast Dark/Light AAA themes, 100–150% UI zoom, and Narrator/NVDA live-region announcements."
             );
         }
 
@@ -40,7 +41,8 @@ public static class AppReleaseHighlights
             "• 🧠 OpenCode Go + RAG Táctico Contextual y Memoria Vectorial SIMD: soporte nativo de visión HUD + `/embeddings` con OpenCode Go, RAG por fase/rol/rango y analítica estadística de hasta 200 partidas en Historial.\n" +
             "• 📌 Widgets Modulares Anti-Cheat Safe en el HUD + Exclusión de Captura: fija textos, checklists, franjas de estado e indicadores en vivo sobre el juego con `WDA_EXCLUDEFROMCAPTURE` anti-bucle.\n" +
             "• 🎮 Coaching Modular Pro (Rocket League, CS2, AoE2:DE y cualquier juego): micro-revisión pre-gol y pre-muerte, timer C4 40s, *build orders* en HUD, parsers nativos `.replay`/`.dem`/`.aoe2record` (+ sidecars opcionales) y módulo Universal.\n" +
-            "• ⚡ Modo GPU Opt-In, Visión Local Pasiva, Backups `.hudmind` y WinGet: activa renderizado hardware + buffer de 45 s, lectura local de boost en `<1 ms`, restauración por doble clic `.hudmind` y manifiestos WinGet actualizados."
+            "• ⚡ Modo GPU Opt-In, Visión Local Pasiva, Backups `.hudmind` y WinGet: activa renderizado hardware + buffer de 45 s, lectura local de boost en `<1 ms`, restauración por doble clic `.hudmind` y manifiestos WinGet actualizados.\n" +
+            "• 🌐 Community Pack Hub (`.hudpack`) + Vista Simple y Accesibilidad WCAG 2.1 AA/AAA: descarga, califica (👍/👎), exporta e instala packs verificados por SHA-256, alterna Vista Simple/Avanzada, temas Alto Contraste Oscuro/Claro AAA, zoom 100–150% y anuncios para lectores de pantalla."
         );
     }
 

@@ -202,6 +202,7 @@ public partial class MainWindow : Window
         _sharedVoice = new HybridVoiceService(_baseWorkspaceRoot);
         _config = _repo.LoadUserConfig();
         AppLocalizationService.ApplyLanguage(_config.TextLanguage);
+        AppAccessibilityService.ApplyTheme(_config.UiThemeMode);
         RefreshPersonalWelcomeFeedItem();
         _sharedVoice.SetSpeechRate(_config.TtsRate);
         _sharedVoice.SetOutputDevice(_config.AudioOutputDeviceName);
@@ -347,6 +348,14 @@ public partial class MainWindow : Window
             SelectByTag(CmbMicDevice, _config.AudioInputDeviceName);
             SelectByTag(CmbSpeakerDevice, _config.AudioOutputDeviceName);
             SelectByTag(CmbLanguage, _config.VoiceLanguage);
+            if (CmbUiTheme is not null)
+                SelectByTag(CmbUiTheme, UserConfig.NormalizeUiThemeMode(_config.UiThemeMode));
+            if (CmbUiFontScale is not null)
+                SelectByTag(CmbUiFontScale, NormalizeUiFontScaleTag(_config.UiFontScale));
+            if (ChkSimpleUiMode is not null)
+                ChkSimpleUiMode.IsChecked = _config.SimpleUiMode;
+            if (ChkSpeakUiAnnouncements is not null)
+                ChkSpeakUiAnnouncements.IsChecked = _config.SpeakUiAnnouncements;
             SelectByTag(CmbEfficiency, _config.TokenEfficiencyMode);
             string memBucket = _config.MemoryMatchWindow switch { <= 7 => "5", <= 15 => "10", _ => "20" };
             SelectByTag(CmbMemoryWindow, memBucket);
@@ -403,6 +412,7 @@ public partial class MainWindow : Window
         BtnVersionCheck.Content = $"v{GitHubReleaseUpdateService.FormatVersion(curVer)}";
 
         ConfigureOverlayFromCurrentConfig();
+        ApplyAccessibilityFromConfig();
         RefreshOverlayWidgetsListUi();
         RefreshPersonalProfileCardUi();
         RefreshAccountsList();
@@ -2963,6 +2973,16 @@ public partial class MainWindow : Window
         _config.AudioOutputDeviceName = GetSelectedTag(CmbSpeakerDevice, string.Empty);
         _config.TextLanguage = GetSelectedTag(CmbLanguage, "es");
         _config.VoiceLanguage = _config.TextLanguage;
+        if (CmbUiTheme is not null)
+            _config.UiThemeMode = UserConfig.NormalizeUiThemeMode(GetSelectedTag(CmbUiTheme, "modern_dark"));
+        if (CmbUiFontScale is not null &&
+            double.TryParse(GetSelectedTag(CmbUiFontScale, "1.0"), NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedUiScale))
+            _config.UiFontScale = Math.Clamp(parsedUiScale, 1.0, 1.5);
+        if (ChkSimpleUiMode is not null)
+            _config.SimpleUiMode = ChkSimpleUiMode.IsChecked == true;
+        if (ChkSpeakUiAnnouncements is not null)
+            _config.SpeakUiAnnouncements = ChkSpeakUiAnnouncements.IsChecked == true;
+        ApplyAccessibilityFromConfig();
         _config.TokenEfficiencyMode = GetSelectedTag(CmbEfficiency, "eco");
         _config.MemoryMatchWindow = int.TryParse(GetSelectedTag(CmbMemoryWindow, "10"), out int memWin)
             ? PlayerMemoryStore.ClampWindowSize(memWin)

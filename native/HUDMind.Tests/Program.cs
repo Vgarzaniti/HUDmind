@@ -8,6 +8,7 @@ using System.Text.Json;
 using HUDMind.Core.AI;
 using HUDMind.Core.AI.LiveBackends;
 using HUDMind.Core.Analytics;
+using HUDMind.Core.Community;
 using HUDMind.Core.Config;
 using HUDMind.Core.Engine;
 using HUDMind.Core.Models;
@@ -4541,6 +4542,263 @@ await RunTest("73. Universal Fallback Module, Multi-Match Analytics Trends & SIM
     {
         try { Directory.Delete(tmpDir, recursive: true); } catch { }
     }
+});
+
+await RunTest("74. CommunityPackCodec declarative .hudpack export/install, RAG merge & ISO/IEC 27034 security rejections", () =>
+{
+    var tmpRoot = Path.Combine(Path.GetTempPath(), $"hudmind-hub-sec-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpRoot);
+    try
+    {
+        var repo = new ConfigRepository(tmpRoot);
+        repo.EnsureDefaultProfilesSeeded();
+
+        var packPath = Path.Combine(tmpRoot, "rl_pro_pack.hudpack");
+        var manifest = new CommunityPackManifest
+        {
+            PackId = "rl_demo_pack",
+            Name = "RL Pro Wall-Read Pack",
+            Version = "1.2.0",
+            GameId = "rocket_league",
+            Author = "TesterPro",
+            PackKind = "hybrid",
+            Description = "Backboard reads and boost lane ONNX detector.",
+            TargetRankTier = "Champ 2 - GC1",
+            TargetResolution = "16:9",
+            HardwareRequirements = "CPU / DirectML (~4 MB)",
+            Tags = ["2v2", "backboard", "boost"]
+        };
+        var fakeOnnx = new byte[] { 0x08, 0x07, 0x12, 0x04, 0x4F, 0x4E, 0x4E, 0x58 };
+        var (okExp, errExp, sha) = CommunityPackCodec.ExportPack(
+            manifest,
+            new CommunityPackContents(
+                KnowledgeBaseMarkdown: "## Community Backboard Mastery [tags: 2v2, backboard]\n- **Backboard Clear:** Jump from inside the net to clear high rebounds cleanly to the corner.",
+                HudWidgets: [new OverlayHudWidget { Id = "comm_w1", Title = "Backboard", Body = "Clear to corner", Enabled = true }],
+                OnnxModelBytes: fakeOnnx,
+                OnnxFileName: "boost_detector.onnx"),
+            packPath);
+        Assert(okExp && sha.Length == 64 && string.IsNullOrEmpty(errExp), $"ExportPack failed: {errExp}");
+
+        // Valid archive installs cleanly & auto-merges into ConfigRepository -> TacticalRagIndex
+        var validated = CommunityPackCodec.InspectAndValidateFile(packPath, sha);
+        Assert(validated.IsValid && validated.Manifest is not null && validated.Contents?.OnnxModelBytes?.Length == fakeOnnx.Length,
+            $"Valid .hudpack failed validation: {validated.ErrorMessage}");
+
+        var (okInst, msgInst, info) = CommunityPackCodec.InstallValidatedPack(validated, repo);
+        Assert(okInst && info is not null && info.HasOnnxModel, $"Install failed: {msgInst}");
+
+        var installed = CommunityPackCodec.ListInstalledPacks(repo);
+        Assert(installed.Count == 1 && installed[0].Manifest.PackId == "rl_demo_pack", "ListInstalledPacks must find installed pack");
+
+        var loadedProfiles = repo.LoadProfiles();
+        var rlProf = loadedProfiles.First(p => p.Manifest.GameId == "rocket_league");
+        Assert(rlProf.KnowledgeGuide.Contains("Community Backboard Mastery", StringComparison.OrdinalIgnoreCase),
+            "ConfigRepository.LoadProfiles must auto-load installed community pack knowledge into RAG");
+        var ragHit = GameKnowledgeCompiler.CompileForQuestion(rlProf, "How do I clear high rebounds on backboard?");
+        Assert(ragHit.Contains("Backboard", StringComparison.OrdinalIgnoreCase), $"TacticalRagIndex should retrieve installed community pack: {ragHit}");
+
+        // Wrong expected archive SHA-256 must fail
+        var wrongShaRes = CommunityPackCodec.InspectAndValidateFile(packPath, new string('a', 64));
+        Assert(!wrongShaRes.IsValid && wrongShaRes.ErrorMessage.Contains("SHA-256", StringComparison.OrdinalIgnoreCase),
+            "Wrong archive SHA-256 must be rejected");
+
+        // Negative security test 1: Executable (.dll) inside archive must be strictly blocked
+        var exeZipPath = Path.Combine(tmpRoot, "malicious_dll.hudpack");
+        using (var fs = File.Create(exeZipPath))
+        using (var z = new ZipArchive(fs, ZipArchiveMode.Create))
+        {
+            var e1 = z.CreateEntry("manifest.json");
+            using (var s = e1.Open()) s.Write(Encoding.UTF8.GetBytes("{}"));
+            var e2 = z.CreateEntry("payload.dll");
+            using (var s = e2.Open()) s.Write([0x4D, 0x5A, 0x90, 0x00]);
+        }
+        var dllRes = CommunityPackCodec.InspectAndValidateFile(exeZipPath);
+        Assert(!dllRes.IsValid && dllRes.ErrorMessage.Contains("Forbidden file type", StringComparison.OrdinalIgnoreCase),
+            $"Executable .dll inside .hudpack must be blocked, got: {dllRes.ErrorMessage}");
+
+        // Negative security test 2: Zip-Slip (CWE-22) traversal entry must be strictly blocked
+        var slipZipPath = Path.Combine(tmpRoot, "zipslip.hudpack");
+        using (var fs = File.Create(slipZipPath))
+        using (var z = new ZipArchive(fs, ZipArchiveMode.Create))
+        {
+            var e1 = z.CreateEntry("../escape.md");
+            using (var s = e1.Open()) s.Write(Encoding.UTF8.GetBytes("bad"));
+        }
+        var slipRes = CommunityPackCodec.InspectAndValidateFile(slipZipPath);
+        Assert(!slipRes.IsValid && slipRes.ErrorMessage.Contains("CWE-22", StringComparison.OrdinalIgnoreCase),
+            $"Zip-slip entry must be blocked, got: {slipRes.ErrorMessage}");
+
+        // Negative security test 3: Tampered payload file breaks per-file SHA-256
+        var tamperPath = Path.Combine(tmpRoot, "tampered.hudpack");
+        File.Copy(packPath, tamperPath);
+        using (var fs = new FileStream(tamperPath, FileMode.Open, FileAccess.ReadWrite))
+        using (var z = new ZipArchive(fs, ZipArchiveMode.Update))
+        {
+            var kbEntry = z.GetEntry("knowledge_base.md")!;
+            using var s = kbEntry.Open();
+            s.Seek(0, SeekOrigin.End);
+            s.Write(Encoding.UTF8.GetBytes("\nTAMPERED"));
+        }
+        var tamperRes = CommunityPackCodec.InspectAndValidateFile(tamperPath);
+        Assert(!tamperRes.IsValid && tamperRes.ErrorMessage.Contains("SHA-256 mismatch", StringComparison.OrdinalIgnoreCase),
+            $"Tampered payload file must fail per-file SHA-256 check, got: {tamperRes.ErrorMessage}");
+
+        // Clean uninstall removes pack cleanly
+        Assert(CommunityPackCodec.UninstallPack("rocket_league", "rl_demo_pack", repo), "UninstallPack must remove installed pack");
+        Assert(CommunityPackCodec.ListInstalledPacks(repo).Count == 0, "Pack list must be empty after uninstall");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpRoot, recursive: true); } catch { }
+    }
+    return Task.CompletedTask;
+});
+
+await RunTest("75. GitHubCommunityHubClient catalog fetch, live 👍/👎 reactions, SSRF allowlist & verified download", async () =>
+{
+    Assert(GitHubCommunityHubClient.IsAllowedGitHubDownloadUrl("https://raw.githubusercontent.com/Vgarzaniti/HUDmind/main/community-hub/index.json"),
+        "Official GitHub raw HTTPS URL must be allowed");
+    Assert(!GitHubCommunityHubClient.IsAllowedGitHubDownloadUrl("http://raw.githubusercontent.com/Vgarzaniti/HUDmind/main/index.json"),
+        "Cleartext HTTP must be blocked");
+    Assert(!GitHubCommunityHubClient.IsAllowedGitHubDownloadUrl("https://evil.example.com/pack.hudpack"),
+        "Non-GitHub host must be blocked");
+    Assert(!GitHubCommunityHubClient.IsAllowedGitHubDownloadUrl("https://169.254.169.254/latest/meta-data"),
+        "Metadata SSRF IP must be blocked");
+
+    var tmpRoot = Path.Combine(Path.GetTempPath(), $"hudmind-hub-client-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpRoot);
+    try
+    {
+        // Build a real .hudpack payload to serve from the fake GitHub handler
+        var builtPackPath = Path.Combine(tmpRoot, "source.hudpack");
+        var m = new CommunityPackManifest
+        {
+            PackId = "cs2_nuke_pack",
+            Name = "CS2 Nuke Outside Smokes",
+            Version = "1.0.0",
+            GameId = "cs2",
+            Author = "MapCoach",
+            PackKind = "playbook",
+            Description = "Outside wall smokes and Secret timings."
+        };
+        var (okExp, _, packSha) = CommunityPackCodec.ExportPack(m, new CommunityPackContents(KnowledgeBaseMarkdown: "## Nuke Outside [tags: nuke, combat]\n- Throw twin outside wall smokes before Secret cross."), builtPackPath);
+        Assert(okExp, "Source pack build must succeed");
+        byte[] packBytes = File.ReadAllBytes(builtPackPath);
+
+        string catalogJson = JsonSerializer.Serialize(new CommunityHubCatalog
+        {
+            SchemaVersion = 1,
+            Packs =
+            [
+                new CommunityHubEntry
+                {
+                    PackId = "cs2_nuke_pack",
+                    Name = "CS2 Nuke Outside Smokes",
+                    GameId = "cs2",
+                    PackKind = "playbook",
+                    Version = "1.0.0",
+                    Author = "MapCoach",
+                    Description = "Outside wall smokes",
+                    DownloadUrl = "https://github.com/Vgarzaniti/HUDmind/releases/download/v1.9.0/cs2_nuke_pack.hudpack",
+                    Sha256 = packSha,
+                    IssueNumber = 42,
+                    Verified = true
+                }
+            ]
+        });
+
+        string? seenVoteAuth = null;
+        string? seenVoteBody = null;
+        using var http = new HttpClient(new FakeHttpHandler(async req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.EndsWith("index.json", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(catalogJson, Encoding.UTF8, "application/json") };
+            if (url.EndsWith("/issues/42", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"comments":7,"reactions":{"+1":19,"-1":2}}""", Encoding.UTF8, "application/json") };
+            if (url.EndsWith("/issues/42/reactions", StringComparison.Ordinal))
+            {
+                seenVoteAuth = req.Headers.Authorization?.ToString();
+                seenVoteBody = await req.Content!.ReadAsStringAsync();
+                return new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+            }
+            if (url.EndsWith("cs2_nuke_pack.hudpack", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(packBytes) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+
+        using var client = new GitHubCommunityHubClient(http);
+        var (okCat, catalog, errCat) = await client.FetchCatalogAsync();
+        Assert(okCat && catalog.Packs.Count == 1, $"Catalog fetch failed: {errCat}");
+
+        var entry = catalog.Packs[0];
+        Assert(await client.EnrichVotesFromGitHubAsync(entry), "EnrichVotesFromGitHubAsync must parse GitHub reactions");
+        Assert(entry.LikesCount == 19 && entry.DislikesCount == 2 && entry.CommentsCount == 7,
+            $"Unexpected vote counts: +{entry.LikesCount}/-{entry.DislikesCount}/c={entry.CommentsCount}");
+
+        var (okVote, _) = await client.SubmitVoteAsync(42, isLike: true, githubToken: "ghp_testtoken123");
+        Assert(okVote && seenVoteAuth == "Bearer ghp_testtoken123" && (seenVoteBody?.Contains("+1") ?? false),
+            "SubmitVoteAsync must send Bearer token and +1 reaction payload");
+
+        var repo = new ConfigRepository(tmpRoot);
+        repo.EnsureDefaultProfilesSeeded();
+        var (okDl, msgDl, inst) = await client.DownloadAndInstallAsync(entry, repo);
+        Assert(okDl && inst is not null && inst.Manifest.PackId == "cs2_nuke_pack", $"Verified remote download/install failed: {msgDl}");
+
+        var submitUrl = client.BuildSubmitPackUrl(m, packSha);
+        Assert(GitHubCommunityHubClient.IsAllowedGitHubDownloadUrl(submitUrl) && submitUrl.Contains(packSha, StringComparison.OrdinalIgnoreCase),
+            "BuildSubmitPackUrl must point to GitHub with embedded SHA-256");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpRoot, recursive: true); } catch { }
+    }
+});
+
+// 76. WCAG 2.1 AA/AAA Accessibility & Simple Mode UserConfig normalization, clamping & persistence
+await RunTest("76. UserConfig WCAG accessibility themes, font zoom clamping, Simple Mode & reset round-trip", () =>
+{
+    Assert(UserConfig.NormalizeUiThemeMode(null) == "modern_dark", "Null theme must normalize to modern_dark");
+    Assert(UserConfig.NormalizeUiThemeMode("HIGH_CONTRAST_DARK") == "high_contrast_dark", "HC dark theme normalization failed");
+    Assert(UserConfig.NormalizeUiThemeMode("high_contrast_light") == "high_contrast_light", "HC light theme normalization failed");
+    Assert(UserConfig.NormalizeUiThemeMode("unknown_theme") == "modern_dark", "Unknown theme must fallback to modern_dark");
+
+    var defaults = new UserConfig();
+    Assert(defaults.SimpleUiMode && !defaults.SpeakUiAnnouncements && defaults.UiThemeMode == "modern_dark" && Math.Abs(defaults.UiFontScale - 1.0) < 0.001,
+        "Default UserConfig must start in Simple Mode, Modern Dark AA, 100% scale, silent UI announcements");
+
+    var src = new UserConfig
+    {
+        HasCompletedOnboarding = true,
+        UiThemeMode = "high_contrast_light",
+        UiFontScale = 2.4, // exceeds max 1.5 -> must clamp
+        SimpleUiMode = false,
+        SpeakUiAnnouncements = true
+    };
+    var copy = new UserConfig();
+    copy.CopyRuntimePreferencesFrom(src);
+    Assert(copy.UiThemeMode == "high_contrast_light" && Math.Abs(copy.UiFontScale - 1.5) < 0.001 && !copy.SimpleUiMode && copy.SpeakUiAnnouncements,
+        $"CopyRuntimePreferencesFrom accessibility mismatch (theme={copy.UiThemeMode}, scale={copy.UiFontScale})");
+
+    var tmpRoot = Path.Combine(Path.GetTempPath(), $"hudmind-a11y-{Guid.NewGuid():N}");
+    try
+    {
+        var repo = new ConfigRepository(tmpRoot);
+        copy.UiFontScale = 1.30;
+        repo.SaveUserConfig(copy);
+        var loaded = repo.LoadUserConfig();
+        Assert(loaded.UiThemeMode == "high_contrast_light" && Math.Abs(loaded.UiFontScale - 1.30) < 0.001 && !loaded.SimpleUiMode && loaded.SpeakUiAnnouncements,
+            "Accessibility preferences failed JSON round-trip persistence");
+
+        loaded.ResetPreferencesToDefaults();
+        Assert(loaded.HasCompletedOnboarding && loaded.UiThemeMode == "modern_dark" && Math.Abs(loaded.UiFontScale - 1.0) < 0.001 && loaded.SimpleUiMode && !loaded.SpeakUiAnnouncements,
+            "ResetPreferencesToDefaults must reset accessibility preferences while keeping HasCompletedOnboarding");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpRoot, recursive: true); } catch { }
+    }
+    return Task.CompletedTask;
 });
 
 Console.WriteLine($"\nRESULT: {passed} passed, {failed} failed.");

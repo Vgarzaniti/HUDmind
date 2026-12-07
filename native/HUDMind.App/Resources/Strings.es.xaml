@@ -245,6 +245,20 @@
     <sys:String x:Key="StrBtnFactoryReset">↺ Ajustes de fábrica</sys:String>
     <sys:String x:Key="StrChkGpuAcceleration">⚡ Modo GPU acelerado (Overlay Hardware + Buffer 45s)</sys:String>
     <sys:String x:Key="StrChkLocalHudVision">👁 Visión local pasiva de HUD (&lt;1 ms sin relays)</sys:String>
+    <sys:String x:Key="StrBtnCommunityHub">🌐 Community Hub (.hudpack)</sys:String>
+    <sys:String x:Key="StrBtnModeSimpleActive">✨ Vista Simple</sys:String>
+    <sys:String x:Key="StrBtnModeAdvancedActive">⚙ Vista Avanzada</sys:String>
+    <sys:String x:Key="StrSimpleQuickGuide">① Elige tu juego arriba  →  ② Elige cómo te habla el coach  →  ③ Pulsa Iniciar Coach (Alt+1..5 navega por teclado · Ctrl + / - agranda el texto)</sys:String>
+    <sys:String x:Key="StrSettingsAccessCard">♿ ACCESIBILIDAD, CONTRASTE Y VISTA SIMPLE (WCAG 2.1 AA / AAA)</sys:String>
+    <sys:String x:Key="StrSettingsAccessDesc">Diseñado para usarse sin conocimientos técnicos y con lectura cómoda para personas con baja visión o lectores de pantalla (Narrator / NVDA).</sys:String>
+    <sys:String x:Key="StrLblUiTheme">Tema y Contraste Visual:</sys:String>
+    <sys:String x:Key="StrCmbThemeModernDark">🌙 Oscuro Moderno (WCAG AA · Descansado)</sys:String>
+    <sys:String x:Key="StrCmbThemeHcDark">⬛ Alto Contraste Oscuro (WCAG AAA · Amarillo/Blanco)</sys:String>
+    <sys:String x:Key="StrCmbThemeHcLight">⬜ Alto Contraste Claro (WCAG AAA · Fondo Blanco)</sys:String>
+    <sys:String x:Key="StrLblUiFontScale">Tamaño de Texto e Interfaz:</sys:String>
+    <sys:String x:Key="StrChkSimpleUiMode">✨ Vista Simple (ocultar controles técnicos avanzados en la pantalla principal)</sys:String>
+    <sys:String x:Key="StrChkSpeakUiAnnouncements">🔊 Leer en voz alta los avisos y cambios de estado de la interfaz</sys:String>
+    <sys:String x:Key="StrLblAccessShortcuts">Atajos de accesibilidad: Tab (foco visible) · Alt+1..5 (secciones) · Ctrl + / Ctrl - / Ctrl 0 (zoom texto)</sys:String>
     <sys:String x:Key="StrSaveBarNote">Los cambios de volumen, velocidad, cartel y voz se aplican en tiempo real al guardar.</sys:String>
     <sys:String x:Key="StrBtnSaveConfig">💾 Guardar y Aplicar Cambios</sys:String>
 </ResourceDictionary>
