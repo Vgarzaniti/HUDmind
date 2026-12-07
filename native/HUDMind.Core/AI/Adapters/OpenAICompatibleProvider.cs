@@ -12,14 +12,88 @@ public sealed class OpenAICompatibleProvider : IAIProvider
     public ProviderAccount Account { get; }
     public bool SupportsNativeMultiFrame =>
         Account.SupportsVision &&
-        (Account.Provider ?? string.Empty).Trim().ToLowerInvariant() is "openai" or "xai";
+        (Account.Provider ?? string.Empty).Trim().ToLowerInvariant() is "openai" or "xai" or "opencode-go";
+    public string OpenCodeSessionId => _openCodeSessionId;
     private readonly HttpClient _http;
+    private readonly string _openCodeSessionId;
 
     public OpenAICompatibleProvider(ProviderAccount account, HttpClient? httpClient = null)
     {
         Account = account;
         _http = httpClient ?? SharedHttpFactory.GetSharedClient(
             allowLoopback: account.Provider.Equals("ollama", StringComparison.OrdinalIgnoreCase));
+        var safeAccId = SanitizeSessionSegment(account.Id);
+        _openCodeSessionId = $"hudmind-{safeAccId}-{Guid.NewGuid():N}";
+    }
+
+    internal static string SanitizeSessionSegment(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return "session";
+        var sb = new StringBuilder(16);
+        foreach (char c in raw.Trim())
+        {
+            if (char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
+                sb.Append(char.ToLowerInvariant(c));
+            if (sb.Length >= 16)
+                break;
+        }
+        return sb.Length > 0 ? sb.ToString() : "session";
+    }
+
+    internal static bool IsOpenCodeEndpoint(string? provider, string? baseUrl)
+    {
+        if (string.Equals((provider ?? string.Empty).Trim(), "opencode-go", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (Uri.TryCreate((baseUrl ?? string.Empty).Trim(), UriKind.Absolute, out var uri))
+        {
+            return uri.Host.Equals("opencode.ai", StringComparison.OrdinalIgnoreCase) ||
+                   uri.Host.EndsWith(".opencode.ai", StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
+
+    internal static bool OmitsTemperatureOnOpenCode(string? model)
+    {
+        var m = (model ?? string.Empty).Trim().ToLowerInvariant();
+        return m.Contains("kimi-k3") ||
+               m.Contains("longcat-2.5") ||
+               m.Contains("minimax-m4") ||
+               m.Contains("claude-haiku-5") ||
+               m.Contains("claude-sonnet-5") ||
+               m.Contains("claude-opus-5") ||
+               m.Contains("gemini-4") ||
+               m.Contains("subq-savant") ||
+               m.Contains("jev-1") ||
+               m.Contains("gemini-decision");
+    }
+
+    internal static string? ResolveOpenCodeReasoningEffort(string? model, bool isChat)
+    {
+        var m = (model ?? string.Empty).Trim().ToLowerInvariant();
+        if (!isChat)
+        {
+            if (m.Contains("hy4-flash") || m == "hy4" || m.EndsWith("/hy4", StringComparison.Ordinal) ||
+                m.Contains("gpt-5.6-luna") || m.Contains("gpt-6-luna"))
+            {
+                return "none";
+            }
+            if (m.Contains("muse-spark"))
+                return "minimal";
+            if (m.Contains("deepseek-v4.1-flash") || m.Contains("glm-5.3-flash") || m.Contains("glm-5.4") ||
+                m.Contains("minimax-m3.1-flash") || m.Contains("kimi-k3.1-pro") || m.Contains("minimax-m4") ||
+                m.Contains("grok-4.7") || m.Contains("subq-savant"))
+            {
+                return "low";
+            }
+            return null;
+        }
+
+        // Prevent default "max" reasoning models from stalling interactive in-game chat
+        if (m.Contains("kimi-k3.1-pro") || m.Contains("minimax-m4") || m.Contains("subq-savant"))
+            return "low";
+
+        return null;
     }
 
     private string ResolveModelsEndpoint(string baseUrl) =>
@@ -65,23 +139,35 @@ public sealed class OpenAICompatibleProvider : IAIProvider
                m.Contains("/o4", StringComparison.Ordinal);
     }
 
-    private static Dictionary<string, object> BuildChatCompletionPayload(string model, object[] messages, bool isChat, int maxTokensOverride = 0)
+    internal static Dictionary<string, object> BuildChatCompletionPayload(
+        string model,
+        object[] messages,
+        bool isChat,
+        int maxTokensOverride = 0,
+        bool isOpenCodeEndpoint = false)
     {
         var dict = new Dictionary<string, object>
         {
             ["model"] = model,
             ["messages"] = messages
         };
-        if (IsReasoningModel(model))
+        string? openCodeEffort = isOpenCodeEndpoint ? ResolveOpenCodeReasoningEffort(model, isChat) : null;
+
+        if (IsReasoningModel(model) && !isOpenCodeEndpoint)
         {
             dict["max_completion_tokens"] = maxTokensOverride > 0 ? Math.Max(maxTokensOverride, 480) : (isChat ? 520 : 420);
         }
         else
         {
-            dict["temperature"] = isChat ? 0.45 : 0.35;
-            dict["max_tokens"] = maxTokensOverride > 0 ? maxTokensOverride : (isChat ? 180 : 120);
+            if (!isOpenCodeEndpoint || !OmitsTemperatureOnOpenCode(model))
+                dict["temperature"] = isChat ? 0.45 : 0.35;
+
+            int defaultTokens = isChat ? 180 : (openCodeEffort is "low" or "minimal" ? 240 : 120);
+            dict["max_tokens"] = maxTokensOverride > 0 ? maxTokensOverride : defaultTokens;
             if (!isChat)
                 dict["stop"] = new[] { "\n" };
+            if (!string.IsNullOrEmpty(openCodeEffort))
+                dict["reasoning_effort"] = openCodeEffort;
         }
         return dict;
     }
@@ -224,11 +310,13 @@ public sealed class OpenAICompatibleProvider : IAIProvider
             messageContent = prompt;
         }
 
+        bool isOpenCode = IsOpenCodeEndpoint(Account.Provider, baseUrl);
         var payloadObj = BuildChatCompletionPayload(
             targetModel,
             [new { role = "user", content = messageContent }],
             isChat: isChat,
-            maxTokensOverride: maxTokensOverride);
+            maxTokensOverride: maxTokensOverride,
+            isOpenCodeEndpoint: isOpenCode);
 
         using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
@@ -241,6 +329,10 @@ public sealed class OpenAICompatibleProvider : IAIProvider
         {
             req.Headers.TryAddWithoutValidation("HTTP-Referer", "https://github.com/hudmind");
             req.Headers.TryAddWithoutValidation("X-Title", "HUDMind");
+        }
+        if (isOpenCode)
+        {
+            req.Headers.TryAddWithoutValidation("x-opencode-session", _openCodeSessionId);
         }
 
         try
@@ -282,10 +374,40 @@ public sealed class OpenAICompatibleProvider : IAIProvider
         if (!okUrl)
             return (false, errUrl);
 
+        var key = Account.ApiKey.Trim();
+        bool isOpenCodeHost = Uri.TryCreate(baseUrl, UriKind.Absolute, out var parsedUri) &&
+                              (parsedUri.Host.Equals("opencode.ai", StringComparison.OrdinalIgnoreCase) ||
+                               parsedUri.Host.EndsWith(".opencode.ai", StringComparison.OrdinalIgnoreCase));
+
+        if (isOpenCodeHost)
+        {
+            if (string.IsNullOrEmpty(key))
+                return (false, "Falta API key de OpenCode Go.");
+
+            using var usageReq = new HttpRequestMessage(HttpMethod.Get, "https://opencode.ai/inference/go/v1/usage");
+            usageReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            usageReq.Headers.TryAddWithoutValidation("x-opencode-session", _openCodeSessionId);
+            try
+            {
+                using var usageResp = await _http.SendAsync(usageReq, ct);
+                var usageBody = await usageResp.Content.ReadAsStringAsync(ct);
+                if (usageResp.IsSuccessStatusCode)
+                    return (true, FormatOpenCodeUsageSuccess(usageBody, usageResp.Version));
+                if ((int)usageResp.StatusCode == 401)
+                    return (false, "HTTP 401 — API Key de OpenCode inválida.");
+                if ((int)usageResp.StatusCode == 403)
+                    return (false, "HTTP 403 — Tu cuenta no tiene una suscripción OpenCode Go activa.");
+                return (false, $"HTTP {(int)usageResp.StatusCode} verificando OpenCode Go.");
+            }
+            catch (Exception ex)
+            {
+                return (false, $"Error de conexión: {SecretRedactor.Redact(ex.Message, [key])}");
+            }
+        }
+
         var modelsUrl = ResolveModelsEndpoint(baseUrl);
 
         using var req = new HttpRequestMessage(HttpMethod.Get, modelsUrl);
-        var key = Account.ApiKey.Trim();
         if (!string.IsNullOrEmpty(key))
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
 
@@ -301,6 +423,33 @@ public sealed class OpenAICompatibleProvider : IAIProvider
         {
             return (false, $"Error de conexión: {SecretRedactor.Redact(ex.Message, [key])}");
         }
+    }
+
+    internal static string FormatOpenCodeUsageSuccess(string body, Version? httpVersion = null)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("usage", out var usageEl))
+            {
+                var parts = new List<string>(3);
+                if (usageEl.TryGetProperty("rolling", out var r) && r.TryGetProperty("percent", out var rp))
+                    parts.Add($"5h: {rp.GetInt32()}%");
+                if (usageEl.TryGetProperty("weekly", out var w) && w.TryGetProperty("percent", out var wp))
+                    parts.Add($"Sem: {wp.GetInt32()}%");
+                if (usageEl.TryGetProperty("monthly", out var m) && m.TryGetProperty("percent", out var mp))
+                    parts.Add($"Mes: {mp.GetInt32()}%");
+                if (parts.Count > 0)
+                    return $"OK — OpenCode Go verificado ({string.Join(" · ", parts)}).";
+            }
+        }
+        catch
+        {
+            // Fallback to generic verified message if payload shape evolves
+        }
+        return httpVersion is not null
+            ? $"OK — OpenCode Go verificado (HTTP/{httpVersion})."
+            : "OK — OpenCode Go verificado.";
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading.Channels;
+using HUDMind.Core.Analytics;
 using HUDMind.Core.Config;
 using HUDMind.Core.Engine;
 using HUDMind.Core.Models;
+using HUDMind.Core.Modules;
 using HUDMind.Core.Pipeline;
 
 namespace HUDMind.Core.AI;
@@ -184,7 +186,10 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
         ICoachSafetyPipeline? safetyPipeline = null,
         IAudioSceneMonitor? audioMonitor = null,
         TimeProvider? timeProvider = null,
-        Action<string, string>? onLeakDetected = null)
+        Action<string, string>? onLeakDetected = null,
+        Action<IReadOnlyList<OverlayHudWidget>>? onRuntimeWidgetsUpdated = null,
+        GameModuleRegistry? moduleRegistry = null,
+        Action<MatchAnalyticsRecord>? onMatchAnalyticsRecorded = null)
     {
         _backend = backend;
         _config = config;
@@ -213,7 +218,10 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
             onLog,
             onMatchCompleted,
             resolveContextForProfile,
-            onLeakDetected);
+            onLeakDetected,
+            onRuntimeWidgetsUpdated,
+            moduleRegistry,
+            onMatchAnalyticsRecorded);
         _micEnabled = config.IsMicActive;
         _activeInputDeviceName = (config.AudioInputDeviceName ?? string.Empty).Trim();
         _activeOutputDeviceName = (config.AudioOutputDeviceName ?? string.Empty).Trim();

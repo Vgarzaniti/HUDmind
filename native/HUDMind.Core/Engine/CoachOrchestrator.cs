@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using HUDMind.Core.AI;
+using HUDMind.Core.Analytics;
 using HUDMind.Core.Config;
 using HUDMind.Core.Models;
+using HUDMind.Core.Modules;
 using HUDMind.Core.Pipeline;
 
 namespace HUDMind.Core.Engine;
@@ -53,6 +55,8 @@ public sealed class CoachOrchestrator : ICoachEngine
     private int _disposeOnce;
     private long _voiceConfigEpoch;
     private int _forceAnalysisPending;
+    private PreEventReviewRequest? _latchedPreEventReview;
+    private readonly object _preEventLatchLock = new();
 
     private long _framesCaptured;
     private long _framesFiltered;
@@ -110,7 +114,10 @@ public sealed class CoachOrchestrator : ICoachEngine
         ITemporalStoryboardComposer? storyboardComposer = null,
         ICoachSafetyPipeline? safetyPipeline = null,
         IAudioSceneMonitor? audioMonitor = null,
-        Action<string, string>? onLeakDetected = null)
+        Action<string, string>? onLeakDetected = null,
+        Action<IReadOnlyList<OverlayHudWidget>>? onRuntimeWidgetsUpdated = null,
+        GameModuleRegistry? moduleRegistry = null,
+        Action<MatchAnalyticsRecord>? onMatchAnalyticsRecorded = null)
     {
         _config = config;
         _profilesCount = profiles.Count;
@@ -144,7 +151,10 @@ public sealed class CoachOrchestrator : ICoachEngine
             onLog,
             onMatchCompleted,
             resolveContextForProfile,
-            onLeakDetected);
+            onLeakDetected,
+            onRuntimeWidgetsUpdated,
+            moduleRegistry,
+            onMatchAnalyticsRecorded);
     }
 
     public async Task StartAsync()
@@ -161,6 +171,7 @@ public sealed class CoachOrchestrator : ICoachEngine
             Volatile.Write(ref _runCts, cts);
             _config.RuntimeTiltRisk = false;
             Interlocked.Exchange(ref _forceAnalysisPending, 0);
+            lock (_preEventLatchLock) _latchedPreEventReview = null;
             _stateMachine.Reset();
             Volatile.Write(ref _latestDeterministicFact, string.Empty);
             SetLastHash(null);
@@ -643,6 +654,7 @@ public sealed class CoachOrchestrator : ICoachEngine
                     {
                         SetLastHash(null);
                         _lastRingHash = null;
+                        lock (_preEventLatchLock) _latchedPreEventReview = null;
                         // Clear cooldown timers on game switch WITHOUT resetting _busy owned by ConsumerLoopAsync
                         _stateMachine.ResetCooldownsKeepBusy();
                         Volatile.Write(ref _latestDeterministicFact, string.Empty);
@@ -664,27 +676,47 @@ public sealed class CoachOrchestrator : ICoachEngine
                 var tactical = _session.EvaluateTacticalSignal(rawTelemetry, profile, _config, isEnEval);
                 Volatile.Write(ref _latestDeterministicFact, tactical.DeterministicFact);
 
+                var modReviewReq = _session.ConsumePendingPreEventReview();
+                if (modReviewReq is not null)
+                {
+                    lock (_preEventLatchLock)
+                        _latchedPreEventReview = modReviewReq;
+                }
+
                 var (w, h, q) = ResolveTargetResolution();
                 var region = _testMode ? null : _windowDetector.GetForegroundClientRect();
 
                 bool hasPendingForce = Volatile.Read(ref _forceAnalysisPending) == 1;
-                if (!hasPendingForce && tactical.ShouldSilence)
+                bool hasPendingPreEvent;
+                lock (_preEventLatchLock)
+                    hasPendingPreEvent = _latchedPreEventReview is not null;
+
+                if (!hasPendingForce && !hasPendingPreEvent && tactical.ShouldSilence)
                 {
                     await WaitInterruptibleAsync(TimeSpan.FromMilliseconds(550), ct);
                     continue;
                 }
 
-                if (hasPendingForce && _stateMachine.IsBusy)
+                if ((hasPendingForce || hasPendingPreEvent) && _stateMachine.IsBusy)
                 {
                     await WaitInterruptibleAsync(TimeSpan.FromMilliseconds(150), ct);
                     continue;
                 }
 
                 bool isForced = false;
+                PreEventReviewRequest? activePreEvent = null;
                 double? approvedCooldownTarget = null;
                 if (hasPendingForce)
                 {
                     isForced = Interlocked.Exchange(ref _forceAnalysisPending, 0) == 1;
+                }
+                else if (hasPendingPreEvent)
+                {
+                    lock (_preEventLatchLock)
+                    {
+                        activePreEvent = _latchedPreEventReview;
+                        _latchedPreEventReview = null;
+                    }
                 }
                 else
                 {
@@ -770,7 +802,8 @@ public sealed class CoachOrchestrator : ICoachEngine
                     }
                 }
 
-                bool mainMacroDue = !isForced && _session.FrameRingBuffer.NeedsMacroKeyframe(DateTimeOffset.UtcNow);
+                bool isPreEvent = activePreEvent is not null;
+                bool mainMacroDue = !isForced && !isPreEvent && _session.FrameRingBuffer.NeedsMacroKeyframe(DateTimeOffset.UtcNow);
                 long frameEpoch = _session.CurrentEpoch;
                 var (frame, skippedByHash) = _capture.CaptureIfChanged(
                     _config.CaptureMonitor,
@@ -780,27 +813,63 @@ public sealed class CoachOrchestrator : ICoachEngine
                     q,
                     Interlocked.Increment(ref frameCounter),
                     GetLastHash(),
-                    (isForced || mainMacroDue) ? 0 : profile.Manifest.PhashThreshold,
-                    isForced);
+                    (isForced || isPreEvent || mainMacroDue) ? 0 : profile.Manifest.PhashThreshold,
+                    isForced || isPreEvent);
 
                 _session.ObserveCaptureHealth(_config);
 
-                if (skippedByHash)
+                // If passive Local Pixel Vision emitted telemetry while no external WS/GSI feed arrived, observe it cleanly
+                if (frame is { SpatialTelemetry.Length: > 0 } &&
+                    string.IsNullOrWhiteSpace(rawTelemetry) &&
+                    _config.EnableLocalHudVision)
+                {
+                    _session.EvaluateTacticalSignal(frame.SpatialTelemetry, profile, _config, isEnEval);
+                }
+
+                if (skippedByHash && !isPreEvent)
                 {
                     Interlocked.Increment(ref _framesFiltered);
                 }
-                else if (frame is not null && _session.CurrentEpoch == frameEpoch)
+                else if (_session.CurrentEpoch == frameEpoch)
                 {
-                    var queuedFrame = frame with
+                    var effectiveFrame = frame;
+                    if (effectiveFrame is null && isPreEvent)
                     {
-                        TargetCooldownSeconds = approvedCooldownTarget,
-                        SessionEpoch = frameEpoch
-                    };
-                    _lastRingHash = queuedFrame.PerceptualHash;
-                    _session.FrameRingBuffer.Record(queuedFrame, forceReplaceTailIfTooClose: isForced);
-                    Interlocked.Increment(ref _framesCaptured);
-                    Volatile.Write(ref _lastCaptureMs, queuedFrame.CaptureMs + queuedFrame.EncodeMs);
-                    channel.Writer.TryWrite(queuedFrame);
+                        var latestPre = _session.FrameRingBuffer.LatestSample;
+                        if (latestPre is not null)
+                        {
+                            effectiveFrame = new CapturedFrameData(
+                                latestPre.JpegBytes,
+                                latestPre.PerceptualHash,
+                                Interlocked.Increment(ref frameCounter),
+                                0,
+                                0,
+                                DateTimeOffset.UtcNow,
+                                IsForced: false,
+                                IsGoalReplayReview: string.Equals(activePreEvent!.PhaseTag, "REPLAY_GOAL", StringComparison.OrdinalIgnoreCase),
+                                PreEventReview: activePreEvent);
+                        }
+                    }
+
+                    if (effectiveFrame is not null)
+                    {
+                        var queuedFrame = effectiveFrame with
+                        {
+                            IsForced = isForced,
+                            IsGoalReplayReview = isPreEvent && string.Equals(activePreEvent!.PhaseTag, "REPLAY_GOAL", StringComparison.OrdinalIgnoreCase),
+                            PreEventReview = activePreEvent,
+                            TargetCooldownSeconds = approvedCooldownTarget,
+                            SessionEpoch = frameEpoch
+                        };
+                        if (!isPreEvent)
+                        {
+                            _lastRingHash = queuedFrame.PerceptualHash;
+                            _session.FrameRingBuffer.Record(queuedFrame, forceReplaceTailIfTooClose: isForced);
+                        }
+                        Interlocked.Increment(ref _framesCaptured);
+                        Volatile.Write(ref _lastCaptureMs, queuedFrame.CaptureMs + queuedFrame.EncodeMs);
+                        channel.Writer.TryWrite(queuedFrame);
+                    }
                 }
 
                 var fps = Math.Clamp(profile.Manifest.CaptureFps, 0.5, 4.0);
@@ -828,8 +897,12 @@ public sealed class CoachOrchestrator : ICoachEngine
                 continue;
 
             bool forceNow = frame.IsForced;
+            var preEvent = frame.PreEventReview ?? (frame.IsGoalReplayReview
+                ? new PreEventReviewRequest("GOAL_REPLAY_REVIEW", "REPLAY_GOAL", "REPLAY", 7.5, 1.0, 5, 7800.0)
+                : null);
+            bool isPreEvent = preEvent is not null;
             double requiredCooldown = frame.TargetCooldownSeconds ?? EffectiveCooldown(profile);
-            if (!forceNow && !_stateMachine.CanAnalyze(requiredCooldown, _config.MinInferenceIntervalSeconds))
+            if (!forceNow && !isPreEvent && !_stateMachine.CanAnalyze(requiredCooldown, _config.MinInferenceIntervalSeconds))
             {
                 Interlocked.Increment(ref _framesFiltered);
                 continue;
@@ -838,7 +911,7 @@ public sealed class CoachOrchestrator : ICoachEngine
             if (!_stateMachine.TryBeginAnalysis())
                 continue;
 
-            if (_session.CurrentEpoch == startEpoch)
+            if (_session.CurrentEpoch == startEpoch && !isPreEvent)
                 SetLastHash(frame.PerceptualHash);
             bool delivered = false;
             bool epochValid = true;
@@ -848,18 +921,36 @@ public sealed class CoachOrchestrator : ICoachEngine
                 bool isEn = CoachingPersonaBuilder.IsEnglish(_config);
                 var (_, _, cfgQuality) = ResolveTargetResolution();
                 int proactiveFrames = _config.TokenEfficiencyMode.Equals("eco", StringComparison.OrdinalIgnoreCase) ? 2 : 3;
-                var clip = _session.FrameRingBuffer.BuildVisualClipPayload(
-                    _storyboardComposer,
-                    frame,
-                    maxFrames: forceNow ? 3 : proactiveFrames,
-                    maxAgeSeconds: forceNow ? 4.0 : 2.2,
-                    jpegQuality: Math.Max(cfgQuality, 82),
-                    isEn: isEn);
+                var clip = isPreEvent
+                    ? _session.FrameRingBuffer.BuildPreEventClipPayload(
+                        _storyboardComposer,
+                        frame.CapturedAtUtc,
+                        fallbackFrame: frame,
+                        maxFrames: _config.TokenEfficiencyMode.Equals("eco", StringComparison.OrdinalIgnoreCase)
+                            ? Math.Min(4, preEvent!.MaxFrames)
+                            : preEvent!.MaxFrames,
+                        lookbackStartSeconds: preEvent.LookbackStartSeconds,
+                        lookbackEndSeconds: preEvent.LookbackEndSeconds,
+                        jpegQuality: Math.Max(cfgQuality, 82),
+                        isEn: isEn)
+                    : _session.FrameRingBuffer.BuildVisualClipPayload(
+                        _storyboardComposer,
+                        frame,
+                        maxFrames: forceNow ? 3 : proactiveFrames,
+                        maxAgeSeconds: forceNow ? 4.0 : 2.2,
+                        jpegQuality: Math.Max(cfgQuality, 82),
+                        isEn: isEn);
 
                 var history = _session.Memory.FormatCompactHistory();
                 var timeline = _session.Memory.FormatVisualTimeline(isEn: isEn);
                 var fact = Volatile.Read(ref _latestDeterministicFact);
-                var contextParts = new List<string>(3);
+                var contextParts = new List<string>(5);
+                if (isPreEvent)
+                {
+                    contextParts.Add(preEvent!.ReviewTag);
+                    if (!string.IsNullOrWhiteSpace(preEvent.ExtraMetricsContext))
+                        contextParts.Add(preEvent.ExtraMetricsContext);
+                }
                 if (clip.PanelCount >= 2 && !string.IsNullOrWhiteSpace(clip.SequenceNote))
                     contextParts.Add(clip.SequenceNote);
                 if (!string.IsNullOrWhiteSpace(fact)) contextParts.Add(fact);
@@ -871,7 +962,7 @@ public sealed class CoachOrchestrator : ICoachEngine
                     profile,
                     _config,
                     history,
-                    forceNow,
+                    forceNow || isPreEvent,
                     combinedContext,
                     ct);
                 Volatile.Write(ref _lastAiMs, aiMs);
@@ -882,33 +973,44 @@ public sealed class CoachOrchestrator : ICoachEngine
                     continue;
                 }
 
-                // Post-AI freshness & tactical phase gate for proactive turns so slow cloud RTT never emits stale tips
+                // Post-AI freshness & tactical phase gate so slow cloud RTT never emits stale tips
                 if (!forceNow && resp is { ShouldIntervene: true } && !string.IsNullOrWhiteSpace(resp.OverlayText))
                 {
                     double frameAgeMs = (DateTimeOffset.UtcNow - frame.CapturedAtUtc).TotalMilliseconds;
-                    double maxFreshMs = Math.Clamp(EffectiveCooldown(profile) * 1050.0, 2200.0, 3800.0);
-                    bool staleByLatency = frameAgeMs > maxFreshMs;
-                    bool staleByPhase = false;
-                    if (!staleByLatency && _telemetrySensor is not null)
+                    if (isPreEvent)
                     {
-                        var postTelemetry = await _telemetrySensor.ReadTelemetryAsync(profile, ct);
-                        var postSignal = _session.EvaluateTacticalSignal(postTelemetry, profile, _config, isEn);
-                        staleByPhase = postSignal.ShouldSilence;
+                        if (frameAgeMs > preEvent!.MaxFreshnessMs)
+                        {
+                            _onLog?.Invoke($"Micro-revisión ({preEvent.OverlayBadge}) descartada por expiración de ventana ({frameAgeMs:F0}ms, IA={aiMs:F0}ms) [{model}]");
+                            continue;
+                        }
                     }
-
-                    if (staleByLatency || staleByPhase)
+                    else
                     {
-                        _onLog?.Invoke(
-                            $"Consejo descartado por {(staleByPhase ? "cambio de fase" : "latencia")} " +
-                            $"({frameAgeMs:F0}ms, IA={aiMs:F0}ms) [{model}]");
-                        continue;
+                        double maxFreshMs = Math.Clamp(EffectiveCooldown(profile) * 1050.0, 2200.0, 3800.0);
+                        bool staleByLatency = frameAgeMs > maxFreshMs;
+                        bool staleByPhase = false;
+                        if (!staleByLatency && _telemetrySensor is not null)
+                        {
+                            var postTelemetry = await _telemetrySensor.ReadTelemetryAsync(profile, ct);
+                            var postSignal = _session.EvaluateTacticalSignal(postTelemetry, profile, _config, isEn);
+                            staleByPhase = postSignal.ShouldSilence;
+                        }
+
+                        if (staleByLatency || staleByPhase)
+                        {
+                            _onLog?.Invoke(
+                                $"Consejo descartado por {(staleByPhase ? "cambio de fase" : "latencia")} " +
+                                $"({frameAgeMs:F0}ms, IA={aiMs:F0}ms) [{model}]");
+                            continue;
+                        }
                     }
                 }
 
                 if (resp is not null && !string.IsNullOrWhiteSpace(resp.MatchContext))
                 {
                     var ctx = resp.MatchContext.Trim();
-                    string phase = "PLAY";
+                    string phase = isPreEvent ? preEvent!.PhaseTag : "PLAY";
                     string summary = ctx;
                     if (ctx.StartsWith('[') && ctx.IndexOf(']') is int closeIdx && closeIdx > 1)
                     {
@@ -920,7 +1022,7 @@ public sealed class CoachOrchestrator : ICoachEngine
 
                 if (resp is { ShouldIntervene: true } && !string.IsNullOrWhiteSpace(resp.OverlayText))
                 {
-                    if (!forceNow && _session.Memory.IsRepetitive(resp))
+                    if (!forceNow && !isPreEvent && _session.Memory.IsRepetitive(resp))
                     {
                         _onLog?.Invoke($"Consejo repetitivo omitido ({aiMs:F0}ms) [{model}]");
                     }
@@ -929,10 +1031,19 @@ public sealed class CoachOrchestrator : ICoachEngine
                         delivered = true;
                         Interlocked.Increment(ref _interventions);
                         _session.Memory.Record(resp);
-                        _session.Memory.RecordMatchEvent(profile.Manifest.GameId, profile.Manifest.DisplayName, "PLAY", resp.MatchContext, resp.OverlayText);
+                        _session.Memory.RecordMatchEvent(
+                            profile.Manifest.GameId,
+                            profile.Manifest.DisplayName,
+                            isPreEvent ? preEvent!.PhaseTag : "PLAY",
+                            resp.MatchContext,
+                            resp.OverlayText);
 
                         if (_config.IsAnyOverlayEnabled)
-                            _overlay.ShowMessage(new OverlayCalloutMessage(resp.OverlayText, resp.Urgency, profile.Manifest.DisplayName, _config.OverlayDurationSeconds, OverlayEntryKind.CoachFinal, "Coach"));
+                        {
+                            double dur = isPreEvent ? Math.Max(_config.OverlayDurationSeconds, 5.5) : _config.OverlayDurationSeconds;
+                            string badge = isPreEvent ? preEvent!.OverlayBadge : "Coach";
+                            _overlay.ShowMessage(new OverlayCalloutMessage(resp.OverlayText, resp.Urgency, profile.Manifest.DisplayName, dur, OverlayEntryKind.CoachFinal, badge));
+                        }
 
                         double voiceMs = 0;
                         if (_config.IsCoachVoiceActive && !_userPaused && !ct.IsCancellationRequested && !string.IsNullOrWhiteSpace(resp.VoiceLine))
@@ -944,7 +1055,7 @@ public sealed class CoachOrchestrator : ICoachEngine
                                 IsDirectUserResponse: forceNow,
                                 InterruptCurrent: forceNow,
                                 TopicTag: resp.MatchContext,
-                                FreshnessTtlSeconds: Math.Clamp(EffectiveCooldown(profile) * 0.75, 2.5, 4.5)));
+                                FreshnessTtlSeconds: isPreEvent ? 6.0 : Math.Clamp(EffectiveCooldown(profile) * 0.75, 2.5, 4.5)));
                             voiceMs = Math.Max(0.1, System.Diagnostics.Stopwatch.GetElapsedTime(tSpeech).TotalMilliseconds);
                         }
 

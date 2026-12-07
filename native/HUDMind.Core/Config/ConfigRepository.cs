@@ -596,8 +596,8 @@ public sealed partial class ConfigRepository
                 var bestSysPrompt = embeddedSysPrompt.Length > diskSysPrompt.Length ? embeddedSysPrompt : diskSysPrompt;
                 var tacticalSummary = CompactTacticalSummaryText(bestSysPrompt, manifest.Notes);
 
-                var diskKb = ReadBoundedText(Path.Combine(fullDir, "knowledge_base.md"), 7500);
-                var embeddedKb = ReadEmbeddedDefaultProfileText(manifest.GameId, "knowledge_base.md", 7500);
+                var diskKb = ReadBoundedText(Path.Combine(fullDir, "knowledge_base.md"), 16000);
+                var embeddedKb = ReadEmbeddedDefaultProfileText(manifest.GameId, "knowledge_base.md", 16000);
                 var knowledgeGuide = embeddedKb.Length > diskKb.Length ? embeddedKb : diskKb;
 
                 result.Add(new GameProfile

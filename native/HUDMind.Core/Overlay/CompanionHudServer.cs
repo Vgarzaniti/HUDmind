@@ -41,6 +41,12 @@ public sealed class CompositeOverlayService : IOverlayOutputService
             target.UpdateVoiceActivity(userMicActive, userLevel01, coachVoiceActive, coachLevel01);
     }
 
+    public void SetHudWidgets(IReadOnlyList<OverlayHudWidget> widgets)
+    {
+        foreach (var target in _targets)
+            target.SetHudWidgets(widgets);
+    }
+
     public void ClearHistory()
     {
         foreach (var target in _targets)
@@ -61,6 +67,7 @@ public sealed class CompanionHudServer : IOverlayOutputService, IAsyncDisposable
 
     private readonly object _stateLock = new();
     private readonly OverlayFeedBuffer _feed = new();
+    private readonly List<OverlayHudWidget> _widgets = [];
     private readonly List<SseClient> _clients = [];
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
 
@@ -198,6 +205,31 @@ public sealed class CompanionHudServer : IOverlayOutputService, IAsyncDisposable
             _coachVoiceActive = coachVoiceActive;
             if (IsRunning)
                 json = BuildStateJsonLocked();
+        }
+        if (json is not null)
+            BroadcastSsePayload($"event: state\ndata: {json}\n\n");
+    }
+
+    public void SetHudWidgets(IReadOnlyList<OverlayHudWidget> widgets)
+    {
+        if (_disposed) return;
+        string? json;
+        lock (_stateLock)
+        {
+            _widgets.Clear();
+            if (widgets is not null)
+            {
+                int idx = 0;
+                foreach (var raw in widgets)
+                {
+                    var safe = OverlayWidgetRegistry.SanitizeWidget(raw, fallbackOrder: idx++);
+                    if (safe is { Enabled: true })
+                        _widgets.Add(safe);
+                    if (_widgets.Count >= OverlayWidgetRegistry.MaxVisibleWidgets)
+                        break;
+                }
+            }
+            json = IsRunning ? BuildStateJsonLocked() : null;
         }
         if (json is not null)
             BroadcastSsePayload($"event: state\ndata: {json}\n\n");
@@ -469,6 +501,13 @@ public sealed class CompanionHudServer : IOverlayOutputService, IAsyncDisposable
                 e.Text,
                 e.Urgency.ToString(),
                 e.GameTitle)).ToArray(),
+            Widgets: _widgets.Select(w => new CompanionWidgetDto(
+                w.Id,
+                w.Kind.ToString(),
+                w.Title,
+                w.Body,
+                w.ValueText,
+                w.AccentHex)).ToArray(),
             UserMicActive: _userMicActive,
             CoachVoiceActive: _coachVoiceActive,
             SentAtUnixMs: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
@@ -614,7 +653,8 @@ public sealed class CompanionHudServer : IOverlayOutputService, IAsyncDisposable
     }
 
     private sealed record CompanionEntryDto(long Id, string Kind, string Speaker, string Text, string Urgency, string GameTitle);
-    private sealed record CompanionStatePayload(CompanionEntryDto[] Entries, bool UserMicActive, bool CoachVoiceActive, long SentAtUnixMs);
+    private sealed record CompanionWidgetDto(string Id, string Kind, string Title, string Body, string ValueText, string AccentHex);
+    private sealed record CompanionStatePayload(CompanionEntryDto[] Entries, CompanionWidgetDto[] Widgets, bool UserMicActive, bool CoachVoiceActive, long SentAtUnixMs);
 
     private sealed class SseClient : IDisposable
     {
@@ -711,6 +751,11 @@ public sealed class CompanionHudServer : IOverlayOutputService, IAsyncDisposable
   .pill { border:1px solid #22d3ee55; border-left:4px solid #22d3ee; background:rgba(10,19,30,.94); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
   .pill.High { border-color:#f43f5e88; border-left-color:#fb7185; }
   .pill.Low { border-color:#64748b66; border-left-color:#38bdf8; }
+  .widget { border:1px solid #22d3ee44; border-left:4px solid #22d3ee; background:rgba(8,18,30,.92); border-radius:9px; padding:8px 11px; margin-bottom:8px; }
+  .widget-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .widget-title { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#67e8f9; }
+  .widget-val { font-size:12px; font-weight:700; font-family:Consolas,monospace; padding:1px 7px; border-radius:6px; background:rgba(15,23,42,.9); color:#f8fafc; }
+  .widget-body { font-size:14px; font-weight:600; line-height:1.35; margin-top:4px; white-space:pre-line; word-break:break-word; color:#e2e8f0; }
   .meta { display:flex; justify-content:space-between; font-size:11px; color:#94a3b8; margin-bottom:4px; font-weight:600; }
   .txt { font-size:17px; font-weight:700; line-height:1.3; word-break:break-word; }
   .empty { font-size:13px; color:#64748b; padding:16px; border:1px dashed #1e293b; border-radius:10px; text-align:center; }
@@ -721,25 +766,59 @@ public sealed class CompanionHudServer : IOverlayOutputService, IAsyncDisposable
     <span class="badge">HUDMIND COMPANION · LIVE</span>
     <span id="status">Conectando...</span>
   </div>
+  <div id="widgets"></div>
   <div id="hud"><div class="empty">Esperando callouts en vivo...</div></div>
   <script>
     const params = new URLSearchParams(location.search);
     if (params.get('mode') === 'obs') { document.body.classList.add('obs-mode'); }
+    const widgetsHost = document.getElementById('widgets');
     const hud = document.getElementById('hud');
     const st = document.getElementById('status');
     const es = new EventSource('/events' + location.search);
+    const hexRe = /^#[0-9a-fA-F]{6}$/;
     es.onopen = () => { st.textContent = 'En línea · 0% GPU'; };
     es.onerror = () => { st.textContent = 'Reconectando...'; };
     es.addEventListener('state', ev => {
       const p = JSON.parse(ev.data);
       const voice = p.UserMicActive ? 'Mic ON' : (p.CoachVoiceActive ? 'Voz Coach' : 'En línea');
       st.textContent = voice;
+      widgetsHost.textContent = '';
+      const widgets = Array.isArray(p.Widgets) ? p.Widgets : [];
+      for (const w of widgets) {
+        const box = document.createElement('div');
+        box.className = 'widget';
+        const accent = hexRe.test(w.AccentHex || '') ? w.AccentHex : '#22d3ee';
+        box.style.borderLeftColor = accent;
+        const head = document.createElement('div');
+        head.className = 'widget-head';
+        const title = document.createElement('span');
+        title.className = 'widget-title';
+        title.style.color = accent;
+        title.textContent = w.Title || 'HUD';
+        head.appendChild(title);
+        if (w.ValueText) {
+          const val = document.createElement('span');
+          val.className = 'widget-val';
+          val.textContent = w.ValueText;
+          head.appendChild(val);
+        }
+        box.appendChild(head);
+        if (w.Body) {
+          const body = document.createElement('div');
+          body.className = 'widget-body';
+          body.textContent = w.Body;
+          box.appendChild(body);
+        }
+        widgetsHost.appendChild(box);
+      }
       hud.textContent = '';
       if (!p.Entries || p.Entries.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'empty';
-        empty.textContent = 'Silencio táctico — observando partida';
-        hud.appendChild(empty);
+        if (widgets.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'empty';
+          empty.textContent = 'Silencio táctico — observando partida';
+          hud.appendChild(empty);
+        }
         return;
       }
       for (const e of p.Entries) {

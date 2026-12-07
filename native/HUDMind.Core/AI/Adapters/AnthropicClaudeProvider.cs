@@ -11,11 +11,13 @@ public sealed class AnthropicClaudeProvider : IAIProvider
     public ProviderAccount Account { get; }
     public bool SupportsNativeMultiFrame => true;
     private readonly HttpClient _http;
+    private readonly string _openCodeSessionId;
 
     public AnthropicClaudeProvider(ProviderAccount account, HttpClient? httpClient = null)
     {
         Account = account;
         _http = httpClient ?? SharedHttpFactory.GetSharedClient(allowLoopback: false);
+        _openCodeSessionId = $"hudmind-{OpenAICompatibleProvider.SanitizeSessionSegment(account.Id)}-{Guid.NewGuid():N}";
     }
 
     public async Task PrewarmAsync(CancellationToken ct = default)
@@ -146,13 +148,15 @@ public sealed class AnthropicClaudeProvider : IAIProvider
         }
         partsList.Add(new { type = "text", text = prompt });
 
+        bool isOpenCode = OpenAICompatibleProvider.IsOpenCodeEndpoint(Account.Provider, baseUrl);
         var payloadObj = new Dictionary<string, object>
         {
             ["model"] = Account.Model,
             ["max_tokens"] = maxTokens,
-            ["temperature"] = temperature,
             ["messages"] = new[] { new { role = "user", content = partsList.ToArray() } }
         };
+        if (!isOpenCode || !OpenAICompatibleProvider.OmitsTemperatureOnOpenCode(Account.Model))
+            payloadObj["temperature"] = temperature;
         if (stopOnNewline)
             payloadObj["stop_sequences"] = new[] { "\n" };
 
@@ -162,6 +166,8 @@ public sealed class AnthropicClaudeProvider : IAIProvider
         };
         req.Headers.Add("x-api-key", key);
         req.Headers.Add("anthropic-version", "2023-06-01");
+        if (isOpenCode)
+            req.Headers.TryAddWithoutValidation("x-opencode-session", _openCodeSessionId);
 
         try
         {

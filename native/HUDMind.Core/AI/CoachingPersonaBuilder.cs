@@ -153,7 +153,14 @@ public static class CoachingPersonaBuilder
               coreDirective + " " +
               $"En menús, cargas o repeticiones quedate callado salvo que el jugador te hable. {channelHint}";
 
-        var gameGuide = GameKnowledgeCompiler.CompileForPlay(profile, config.CoachMode, maxChars: 480);
+        var gameGuide = GameKnowledgeCompiler.CompileForPlay(
+            profile,
+            config.CoachMode,
+            phaseHint: null,
+            maxChars: 600,
+            roleTag: config.PlayerRoleTag,
+            skillTier: config.PlayerSkillTier,
+            liveContext: config.RuntimeLeakFocus);
         if (!string.IsNullOrWhiteSpace(gameGuide))
             sysText += isEn ? $" Game mechanics & rules: {gameGuide}" : $" Mecánicas y guía del juego: {gameGuide}";
 
@@ -212,6 +219,19 @@ public static class CoachingPersonaBuilder
         var cleanRolling = SanitizeField(config.PreviousMatchFocus, 340);
         if (!string.IsNullOrWhiteSpace(cleanRolling))
             extraLinks.Append(isEn ? $"Previous rolling matches context: {cleanRolling}\n" : $"Historial previo últimas partidas: {cleanRolling}\n");
+        var cleanTrends = SanitizeField(config.RuntimeTrendSummary, 320);
+        if (!string.IsNullOrWhiteSpace(cleanTrends))
+            extraLinks.Append(isEn ? $"Statistical multi-match trends: {cleanTrends}\n" : $"Tendencias estadísticas multi-partida: {cleanTrends}\n");
+        var ragDrills = GameKnowledgeCompiler.CompileForPostMatch(
+            profile,
+            safeDigest,
+            roleTag: config.PlayerRoleTag,
+            skillTier: config.PlayerSkillTier,
+            maxChars: 720);
+        if (!string.IsNullOrWhiteSpace(ragDrills))
+            extraLinks.Append(isEn
+                ? $"Relevant game tactical guide & rank-matched drills: {SanitizeField(ragDrills, 720)}\n"
+                : $"Guía táctica y drills recomendados por rango/rol: {SanitizeField(ragDrills, 720)}\n");
 
         string safetyLine = CoachContentGuard.BuildImmutableSafetyBlock(isEn, forLiveAudio: false);
         return isEn

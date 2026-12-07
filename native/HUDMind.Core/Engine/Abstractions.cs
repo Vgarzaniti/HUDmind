@@ -129,6 +129,8 @@ public interface IOverlayOutputService
 
     void UpdateVoiceActivity(bool userMicActive, double userLevel01, bool coachVoiceActive, double coachLevel01) { }
 
+    void SetHudWidgets(IReadOnlyList<OverlayHudWidget> widgets) { }
+
     void ClearHistory() { }
 }
 

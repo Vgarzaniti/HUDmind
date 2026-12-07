@@ -1,14 +1,17 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using HUDMind.Core.AI;
 using HUDMind.Core.AI.LiveBackends;
+using HUDMind.Core.Analytics;
 using HUDMind.Core.Config;
 using HUDMind.Core.Engine;
 using HUDMind.Core.Models;
+using HUDMind.Core.Modules;
 using HUDMind.Core.Overlay;
 using HUDMind.Core.Pipeline;
 using HUDMind.Core.Security;
@@ -3808,6 +3811,738 @@ await RunTest("66. Silence-First Default: event_first out-of-the-box, no 2.5s NO
     }
 });
 
+// 67. OpenCode Go Native Provider: Preset, Vision Heuristics, Session Header, Reasoning Effort & /usage Verification
+await RunTest("67. OpenCode Go preset, vision/text detection, x-opencode-session, reasoning_effort & /usage probe", async () =>
+{
+    var preset = ProviderRegistry.FindPreset("opencode-go");
+    Assert(preset is not null, "opencode-go preset must be registered");
+    Assert(preset!.DefaultModel == "hy4-flash", $"Expected default model hy4-flash, got {preset.DefaultModel}");
+    Assert(preset.BaseUrl == "https://opencode.ai/inference/go/openai/v1", $"Unexpected base URL: {preset.BaseUrl}");
+    Assert(preset.SupportsFastHedgedVision, "opencode-go must support fast hedged vision");
+
+    // Vision vs text-only OpenCode Go catalog detection
+    foreach (var visModel in new[] { "hy4-flash", "deepseek-v4.1-flash", "glm-5.3-flash", "mimo-v2.6-flash", "qwen3.8-flash", "kimi-k3.1-pro", "gpt-6-luna", "claude-haiku-5-5" })
+    {
+        var acc = new ProviderAccount { Provider = "opencode-go", Model = visModel, ApiKey = "sk-oc-test-123456" };
+        Assert(acc.SupportsVision, $"Expected SupportsVision=true for {visModel}");
+    }
+    foreach (var textModel in new[] { "glm-5.3", "deepseek-v4-pro", "hy3", "hy4-preview", "beam-contributor", "iceman-contributor-free", "text-embedding-3-small" })
+    {
+        var acc = new ProviderAccount { Provider = "opencode-go", Model = textModel, ApiKey = "sk-oc-test-123456" };
+        Assert(!acc.SupportsVision, $"Expected SupportsVision=false for text-only model {textModel}");
+    }
+
+    var testProf = new GameProfile { DirectoryPath = ".", Manifest = new GameManifest { GameId = "valorant", DisplayName = "Valorant" } };
+    var cfg = new UserConfig { TextLanguage = "es", VoiceLanguage = "es" };
+    var sampleJpeg = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0xFF, 0xD9 };
+
+    // A. hy4-flash sends stable x-opencode-session, image_url, reasoning_effort="none", temperature, max_tokens=120
+    var seenSessions = new List<string>();
+    string lastBody = string.Empty;
+    using (var http = new HttpClient(new FakeHttpHandler(async req =>
+    {
+        if (req.Headers.TryGetValues("x-opencode-session", out var vals))
+            seenSessions.Add(vals.First());
+        lastBody = req.Content is not null ? await req.Content.ReadAsStringAsync() : string.Empty;
+        var respJson = "{\"choices\":[{\"message\":{\"content\":\"PLAY|HUD claro|M|Rota al sitio B.\"}}]}";
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(respJson, Encoding.UTF8, "application/json") };
+    })))
+    {
+        var acc = new ProviderAccount { Id = "oc-main", Provider = "opencode-go", Model = "hy4-flash", ApiKey = "sk-oc-secret-999999" };
+        await using var prov = new OpenAICompatibleProvider(acc, http);
+        Assert(prov.SupportsNativeMultiFrame, "opencode-go vision provider must enable native multi-frame");
+
+        var r1 = await prov.AnalyzeFrameAsync(sampleJpeg, testProf, cfg, "", forceAdvice: false);
+        var r2 = await prov.AnalyzeFrameAsync(sampleJpeg, testProf, cfg, "", forceAdvice: false);
+        Assert(r1.Response is { ShouldIntervene: true } && r2.Response is { ShouldIntervene: true }, "Expected valid parsed coach response");
+        Assert(seenSessions.Count == 2 && !string.IsNullOrWhiteSpace(seenSessions[0]) && seenSessions[0] == seenSessions[1],
+            $"Expected identical non-empty x-opencode-session across requests, got [{string.Join(", ", seenSessions)}]");
+        using var doc = JsonDocument.Parse(lastBody);
+        Assert(doc.RootElement.GetProperty("reasoning_effort").GetString() == "none", "hy4-flash must use reasoning_effort=none for realtime HUD");
+        Assert(doc.RootElement.GetProperty("max_tokens").GetInt32() == 120, "hy4-flash should use max_tokens=120");
+        Assert(doc.RootElement.TryGetProperty("temperature", out _), "hy4-flash supports temperature");
+        Assert(lastBody.Contains("data:image/jpeg;base64,", StringComparison.Ordinal), "Frame request must include base64 JPEG image_url");
+    }
+
+    // B. deepseek-v4.1-flash uses reasoning_effort="low" + max_tokens=240; kimi-k3.1-pro omits temperature
+    string dsBody = string.Empty;
+    using (var httpDs = new HttpClient(new FakeHttpHandler(async req =>
+    {
+        dsBody = req.Content is not null ? await req.Content.ReadAsStringAsync() : string.Empty;
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"choices\":[{\"message\":{\"content\":\"NONE\"}}]}", Encoding.UTF8, "application/json")
+        };
+    })))
+    {
+        var dsAcc = new ProviderAccount { Provider = "opencode-go", Model = "deepseek-v4.1-flash", ApiKey = "sk-oc-secret-999999" };
+        await using var dsProv = new OpenAICompatibleProvider(dsAcc, httpDs);
+        await dsProv.AnalyzeFrameAsync(sampleJpeg, testProf, cfg, "", forceAdvice: false);
+        using var dsDoc = JsonDocument.Parse(dsBody);
+        Assert(dsDoc.RootElement.GetProperty("reasoning_effort").GetString() == "low", "deepseek-v4.1-flash must cap reasoning_effort=low");
+        Assert(dsDoc.RootElement.GetProperty("max_tokens").GetInt32() == 240, "low-reasoning OpenCode Go model must raise max_tokens to 240");
+    }
+
+    string kimiBody = string.Empty;
+    using (var httpKimi = new HttpClient(new FakeHttpHandler(async req =>
+    {
+        kimiBody = req.Content is not null ? await req.Content.ReadAsStringAsync() : string.Empty;
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"choices\":[{\"message\":{\"content\":\"NONE\"}}]}", Encoding.UTF8, "application/json")
+        };
+    })))
+    {
+        var kimiAcc = new ProviderAccount { Provider = "opencode-go", Model = "kimi-k3.1-pro", ApiKey = "sk-oc-secret-999999" };
+        await using var kimiProv = new OpenAICompatibleProvider(kimiAcc, httpKimi);
+        await kimiProv.AnalyzeFrameAsync(sampleJpeg, testProf, cfg, "", forceAdvice: false);
+        using var kimiDoc = JsonDocument.Parse(kimiBody);
+        Assert(!kimiDoc.RootElement.TryGetProperty("temperature", out _), "kimi-k3.1-pro must omit temperature on OpenCode Go");
+        Assert(kimiDoc.RootElement.GetProperty("reasoning_effort").GetString() == "low", "kimi-k3.1-pro must cap reasoning_effort=low");
+    }
+
+    // C. TestConnectionAsync checks /inference/go/v1/usage for 200, 401, and 403
+    int usageStatus = 200;
+    string usageUrlSeen = string.Empty;
+    using (var httpUsage = new HttpClient(new FakeHttpHandler(req =>
+    {
+        usageUrlSeen = req.RequestUri?.AbsoluteUri ?? string.Empty;
+        var respBody = usageStatus == 200
+            ? "{\"usage\":{\"rolling\":{\"status\":\"ok\",\"percent\":18},\"weekly\":{\"status\":\"ok\",\"percent\":32},\"monthly\":{\"status\":\"ok\",\"percent\":41}}}"
+            : "{\"type\":\"error\"}";
+        return Task.FromResult(new HttpResponseMessage((HttpStatusCode)usageStatus)
+        {
+            Content = new StringContent(respBody, Encoding.UTF8, "application/json")
+        });
+    })))
+    {
+        var acc = new ProviderAccount { Provider = "opencode-go", Model = "hy4-flash", ApiKey = "sk-oc-secret-999999" };
+        await using var prov = new OpenAICompatibleProvider(acc, httpUsage);
+        var (ok200, msg200) = await prov.TestConnectionAsync();
+        Assert(ok200 && usageUrlSeen == "https://opencode.ai/inference/go/v1/usage", $"Expected /usage hit, got {usageUrlSeen}");
+        Assert(msg200.Contains("5h: 18%", StringComparison.Ordinal) && msg200.Contains("Mes: 41%", StringComparison.Ordinal),
+            $"Expected formatted usage percents, got: {msg200}");
+
+        usageStatus = 401;
+        var (ok401, msg401) = await prov.TestConnectionAsync();
+        Assert(!ok401 && msg401.Contains("401", StringComparison.Ordinal), $"Expected 401 rejection, got: {msg401}");
+
+        usageStatus = 403;
+        var (ok403, msg403) = await prov.TestConnectionAsync();
+        Assert(!ok403 && msg403.Contains("403", StringComparison.Ordinal), $"Expected 403 entitlement error, got: {msg403}");
+    }
+
+    // D. Anthropic adapter routed through opencode.ai sends x-opencode-session and omits temperature for claude-haiku-5-5
+    string claudeSession = string.Empty;
+    string claudeBody = string.Empty;
+    using (var httpClaude = new HttpClient(new FakeHttpHandler(async req =>
+    {
+        if (req.Headers.TryGetValues("x-opencode-session", out var vals))
+            claudeSession = vals.First();
+        claudeBody = req.Content is not null ? await req.Content.ReadAsStringAsync() : string.Empty;
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"content\":[{\"type\":\"text\",\"text\":\"NONE\"}]}", Encoding.UTF8, "application/json")
+        };
+    })))
+    {
+        var cAcc = new ProviderAccount
+        {
+            Provider = "claude",
+            Model = "claude-haiku-5-5",
+            BaseUrl = "https://opencode.ai/inference/go/anthropic/v1",
+            ApiKey = "sk-oc-secret-999999"
+        };
+        await using var cProv = new AnthropicClaudeProvider(cAcc, httpClaude);
+        await cProv.AnalyzeFrameAsync(sampleJpeg, testProf, cfg, "", forceAdvice: false);
+        Assert(!string.IsNullOrWhiteSpace(claudeSession), "AnthropicClaudeProvider must attach x-opencode-session when targeting opencode.ai");
+        using var cDoc = JsonDocument.Parse(claudeBody);
+        Assert(!cDoc.RootElement.TryGetProperty("temperature", out _), "claude-haiku-5-5 on opencode.ai must omit temperature");
+    }
+});
+
+// 68. Modular Anti-Cheat-Safe HUD Widgets: Registry Sanitization, Config Persistence, Composite Forwarding & Companion SSE
+await RunTest("68. OverlayWidgetRegistry sanitization, UserConfig persistence, factory reset & CompanionHudServer widgets", async () =>
+{
+    var registry = new OverlayWidgetRegistry();
+    var userSnap = registry.SetUserWidgets([
+        new OverlayHudWidget { Id = "w2", Kind = OverlayWidgetKind.MetricBadge, Title = "Meta CS", ValueText = "8.0/m", AccentHex = "invalid-color", Order = 2, Enabled = true },
+        new OverlayHudWidget { Id = "w1", Kind = OverlayWidgetKind.PinnedText, Title = "Recordatorio\x07", Body = "Jugar backpost\nNo regalar medio", AccentHex = "#10b981", Order = 1, Enabled = true },
+        new OverlayHudWidget { Id = "w-hidden", Kind = OverlayWidgetKind.PinnedText, Title = "Oculto", Body = "No debe verse", Order = 0, Enabled = false },
+        new OverlayHudWidget { Id = "w-empty", Kind = OverlayWidgetKind.PinnedText, Title = "  ", Body = "  ", Order = 3, Enabled = true }
+    ]);
+
+    Assert(userSnap.Count == 2, $"Expected 2 visible sanitized widgets, got {userSnap.Count}");
+    Assert(userSnap[0].Id == "w1" && userSnap[0].Title == "Recordatorio" && userSnap[0].AccentHex == "#10B981",
+        $"Unexpected first widget: {userSnap[0].Id} / {userSnap[0].Title} / {userSnap[0].AccentHex}");
+    Assert(userSnap[1].Id == "w2" && userSnap[1].AccentHex == OverlayWidgetRegistry.DefaultAccentHex,
+        $"Invalid hex must normalize to default accent, got {userSnap[1].AccentHex}");
+
+    // Runtime widgets coexist cleanly without mutating saved user widgets
+    var withRuntime = registry.UpsertRuntimeWidget(new OverlayHudWidget
+    {
+        Id = "rt-timer",
+        Kind = OverlayWidgetKind.StatusStrip,
+        Title = "OBJETIVO",
+        Body = "Dragón en 0:45",
+        Order = 10
+    });
+    Assert(withRuntime.Count == 3 && withRuntime[2].Id == "rt-timer", "Runtime widget must merge cleanly after user widgets");
+    Assert(registry.RemoveRuntimeWidget("rt-timer").Count == 2, "Removing runtime widget must keep user widgets intact");
+
+    // UserConfig round-trip persistence + ResetPreferencesToDefaults preserves user widgets
+    var tmpRoot = Path.Combine(Path.GetTempPath(), $"hudmind-widgets-test-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpRoot);
+    try
+    {
+        var repo = new ConfigRepository(tmpRoot);
+        var cfg = new UserConfig
+        {
+            OverlayExcludeFromCapture = false,
+            ShowPinnedHudWidgets = true,
+            OverlayWidgets = [userSnap[0].Clone(), userSnap[1].Clone()]
+        };
+        repo.SaveUserConfig(cfg);
+        var loaded = repo.LoadUserConfig();
+        Assert(!loaded.OverlayExcludeFromCapture && loaded.ShowPinnedHudWidgets, "Overlay capture/widget toggles must persist");
+        Assert(loaded.OverlayWidgets.Count == 2 && loaded.OverlayWidgets[0].Title == "Recordatorio", "Saved HUD widgets must round-trip cleanly");
+
+        loaded.ResetPreferencesToDefaults();
+        Assert(loaded.OverlayExcludeFromCapture && loaded.ShowPinnedHudWidgets, "Factory reset must restore overlay toggles to defaults");
+        Assert(loaded.OverlayWidgets.Count == 2, "Factory reset must preserve user's pinned HUD widgets");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpRoot, recursive: true); } catch { }
+    }
+
+    // CompositeOverlayService forwards SetHudWidgets & CompanionHudServer streams Widgets over SSE
+    int forwardedCount = 0;
+    var spyOverlay = new WidgetSpyOverlay(list => forwardedCount = list.Count);
+    await using var companion = new CompanionHudServer();
+    var (started, localUrl, _) = await companion.EnsureStartedAsync(preferredPort: 19241, allowLan: false);
+    Assert(started && !string.IsNullOrEmpty(localUrl), "CompanionHudServer must start on loopback");
+
+    var composite = new CompositeOverlayService(spyOverlay, companion);
+    composite.SetHudWidgets(userSnap);
+    Assert(forwardedCount == 2, $"CompositeOverlayService must forward widgets to all targets, got {forwardedCount}");
+
+    using var sseClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+    using var sseResp = await sseClient.GetAsync($"{localUrl}events", HttpCompletionOption.ResponseHeadersRead);
+    Assert(sseResp.IsSuccessStatusCode, "SSE /events endpoint must accept loopback client");
+    using var reader = new StreamReader(await sseResp.Content.ReadAsStreamAsync());
+    string? sseData = null;
+    for (int i = 0; i < 10; i++)
+    {
+        var line = await reader.ReadLineAsync();
+        if (line is not null && line.StartsWith("data: ", StringComparison.Ordinal))
+        {
+            sseData = line["data: ".Length..];
+            break;
+        }
+    }
+    Assert(!string.IsNullOrWhiteSpace(sseData), "Expected initial SSE state payload");
+    using var sseDoc = JsonDocument.Parse(sseData!);
+    var widgetsArr = sseDoc.RootElement.GetProperty("Widgets");
+    Assert(widgetsArr.GetArrayLength() == 2 && widgetsArr[0].GetProperty("Title").GetString() == "Recordatorio",
+        $"CompanionHudServer SSE payload must include Widgets, got: {sseData}");
+});
+
+await RunTest("69. Contextual Tactical RAG (BM25 + Tags + Optional OpenCode Embeddings + Goal-Replay Prompt)", async () =>
+{
+    var tmpRoot = Path.Combine(Path.GetTempPath(), $"hudmind-rag-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpRoot);
+    try
+    {
+        var repo = new ConfigRepository(tmpRoot);
+        repo.EnsureDefaultProfilesSeeded();
+        var loaded = repo.LoadProfiles();
+        var rl = loaded.FirstOrDefault(p => p.Manifest.GameId == "rocket_league");
+        Assert(rl is not null && !string.IsNullOrWhiteSpace(rl.KnowledgeGuide), "Rocket League profile must load enriched KnowledgeGuide");
+        Assert(rl!.KnowledgeGuide.Contains("Revisión Post-Gol", StringComparison.OrdinalIgnoreCase) &&
+               rl.KnowledgeGuide.Contains("Fake Challenge", StringComparison.OrdinalIgnoreCase),
+            "Rocket League vault corpus must include tagged 1v1 and Goal-Replay sections");
+
+        var rag = TacticalRagIndex.ForProfile(rl);
+        Assert(rag.ChunkCount >= 6, $"Expected >=6 indexed RL tactical chunks, got {rag.ChunkCount}");
+
+        // Role-aware retrieval: 1v1 pulls Fake Challenge / shadow spacing over 2v2/3v3
+        var play1v1 = GameKnowledgeCompiler.CompileForPlay(rl, "match", phaseHint: "MATCH", maxChars: 640, roleTag: "1v1", skillTier: "intermediate");
+        Assert(play1v1.Contains("1v1", StringComparison.OrdinalIgnoreCase) || play1v1.Contains("Fake Challenge", StringComparison.OrdinalIgnoreCase),
+            $"1v1 RAG retrieval should prioritize 1v1 spacing/fake challenges: {play1v1}");
+
+        // Phase-aware retrieval: REPLAY_GOAL pulls 3s pre-goal root-cause checklist
+        var replayRag = GameKnowledgeCompiler.CompileForPlay(rl, "match", phaseHint: "REPLAY_GOAL", maxChars: 640, roleTag: "2v2", skillTier: "advanced");
+        Assert(replayRag.Contains("Causa Raíz", StringComparison.OrdinalIgnoreCase) || replayRag.Contains("3–6 segundos", StringComparison.OrdinalIgnoreCase),
+            $"REPLAY_GOAL RAG retrieval should prioritize root-cause checklist: {replayRag}");
+
+        // Phase-aware retrieval: OVERTIME pulls sudden-death rules
+        var otRag = GameKnowledgeCompiler.CompileForPlay(rl, "match", phaseHint: "OVERTIME", maxChars: 640);
+        Assert(otRag.Contains("Overtime", StringComparison.OrdinalIgnoreCase),
+            $"OVERTIME RAG retrieval should prioritize overtime guidance: {otRag}");
+
+        // Post-match RAG drills
+        var postRag = GameKnowledgeCompiler.CompileForPostMatch(rl, "Tiempo0Boost=32% DesperdicioSupersonic=5 mini-pads", roleTag: "2v2", skillTier: "intermediate");
+        Assert(postRag.Contains("Mini-Pads", StringComparison.OrdinalIgnoreCase) || postRag.Contains("Drill", StringComparison.OrdinalIgnoreCase),
+            $"Post-match RAG should retrieve boost/pad drill guidance: {postRag}");
+
+        // Optional OpenCode Go embeddings reranking + graceful fallback
+        string? seenEmbedUrl = null;
+        string? seenAuth = null;
+        using var embedHttp = new HttpClient(new FakeHttpHandler(async req =>
+        {
+            seenEmbedUrl = req.RequestUri?.ToString();
+            seenAuth = req.Headers.Authorization?.ToString();
+            var reqBody = await req.Content!.ReadAsStringAsync();
+            // Favor chunks mentioning Flip Reset with high vector alignment
+            bool hasFlip = reqBody.Contains("Flip Reset", StringComparison.OrdinalIgnoreCase) ||
+                           reqBody.Contains("panza arriba", StringComparison.OrdinalIgnoreCase);
+            string vecJson = hasFlip ? "[0.98, 0.02]" : "[0.10, 0.99]";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($$"""{"data":[{"embedding":{{vecJson}}}]}""", Encoding.UTF8, "application/json")
+            };
+        }));
+        var embClient = new OpenCodeEmbeddingClient("oc-embed-key", "qwen3-embedding-8b", null, embedHttp);
+        var reranked = await rag.SearchWithOptionalEmbeddingsAsync(
+            new TacticalRagQuery("panza arriba aéreo cuatro ruedas", Phase: "TRAINING", SkillTier: "advanced"),
+            embClient,
+            topK: 2);
+        Assert(seenEmbedUrl == "https://opencode.ai/inference/go/openai/v1/embeddings", $"Unexpected OpenCode embeddings URL: {seenEmbedUrl}");
+        Assert(seenAuth == "Bearer oc-embed-key", $"Expected Bearer auth on embeddings call, got {seenAuth}");
+        Assert(reranked.Count > 0 && reranked[0].Chunk.Body.Contains("Flip Reset", StringComparison.OrdinalIgnoreCase),
+            $"Semantic rerank should surface Flip Reset chunk first, got: {reranked.FirstOrDefault().Chunk?.Heading}");
+
+        // CompactWireProtocol GOAL_REPLAY_REVIEW directive + REPLAY_GOAL non-silent parsing
+        var cfg = new UserConfig { VoiceLanguage = "es", TextLanguage = "es", CoachMode = "match", PlayerRoleTag = "2v2", PlayerSkillTier = "advanced" };
+        var replayPrompt = CompactWireProtocol.BuildRealtimePrompt(
+            rl, cfg, "", forceAdvice: true,
+            visualTimeline: "GOAL_REPLAY_REVIEW | [Clip pre-gol: 4 cuadros ANTES del gol [-6.0s] -> [-1.5s]] | InReplay=1");
+        Assert(replayPrompt.Contains("MICRO-REVISIÓN DE GOL", StringComparison.OrdinalIgnoreCase) &&
+               replayPrompt.Contains("REPLAY_GOAL|", StringComparison.OrdinalIgnoreCase),
+            $"Goal-Replay realtime prompt must include pre-goal micro-review directive: {replayPrompt}");
+
+        var parsedGoal = CompactWireProtocol.ParseCompactLine("REPLAY_GOAL|Doble salto en esquina sin cobertura|M|Rotá por segundo palo al volver");
+        Assert(parsedGoal is { ShouldIntervene: true, Urgency: UrgencyLevel.Medium } &&
+               parsedGoal.OverlayText.Contains("segundo palo", StringComparison.OrdinalIgnoreCase),
+            "REPLAY_GOAL structured line must be accepted as actionable coaching");
+        var parsedPlainReplay = CompactWireProtocol.ParseCompactLine("REPLAY|Repetición normal|M|Algo");
+        Assert(parsedPlainReplay is { ShouldIntervene: false }, "Plain REPLAY phase must remain silenced");
+
+        // CoachingPersonaBuilder post-match prompt must include RAG drills
+        var postPrompt = CoachingPersonaBuilder.BuildPostMatchReviewPrompt("Rocket League", "22:01 [PLAY] Boost bajo sin mini-pads", cfg, rl);
+        Assert(postPrompt.Contains("Guía táctica y drills recomendados", StringComparison.OrdinalIgnoreCase),
+            $"Post-match prompt should inject RAG tactical drills: {postPrompt}");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpRoot, recursive: true); } catch { }
+    }
+});
+
+await RunTest("70. Rocket League 3-Loop Pipeline (Boost Widgets, Pre-Goal Buffer, Goal-Replay Turn & UE3 .replay Parser)", async () =>
+{
+    // 1) RocketLeagueSessionAnalyzer boost/0-boost/supersonic waste metrics + dynamic HUD widgets
+    var analyzer = new RocketLeagueSessionAnalyzer();
+    analyzer.Observe("LOCAL_WS_TELEMETRY: Resource=80%, Speed=2250, Clock=04:30, Score=0-0, InReplay=0, OT=0");
+    analyzer.Observe("LOCAL_WS_TELEMETRY: Resource=60%, Speed=2260, Clock=04:28, Score=0-0, InReplay=0, OT=0"); // supersonic waste #1
+    analyzer.Observe("LOCAL_WS_TELEMETRY: Resource=0%, Speed=1500, Clock=04:20, Score=0-0, InReplay=0, OT=0");
+    analyzer.Observe("LOCAL_WS_TELEMETRY: Resource=10%, Speed=1600, Clock=04:15, Score=0-0, InReplay=0, OT=0");
+    analyzer.Observe("LOCAL_WS_TELEMETRY: Resource=10%, Speed=0, Clock=04:10, Score=0-1, InReplay=1, OT=0");
+
+    Assert(analyzer.HasTelemetry && analyzer.TotalBoostSamples == 4, $"Expected 4 live boost samples, got {analyzer.TotalBoostSamples}");
+    Assert(analyzer.SupersonicWasteCount == 1, $"Expected 1 supersonic waste event, got {analyzer.SupersonicWasteCount}");
+    Assert(Math.Abs(analyzer.AvgBoostPct - 37.5) < 0.2, $"Expected AvgBoost ~37.5%, got {analyzer.AvgBoostPct}");
+    Assert(Math.Abs(analyzer.ZeroBoostPct - 25.0) < 0.2, $"Expected ZeroBoost 25%, got {analyzer.ZeroBoostPct}");
+    Assert(analyzer.GoalsObserved >= 1, $"Expected >=1 goal observed, got {analyzer.GoalsObserved}");
+
+    var rlCfg = new UserConfig { VoiceLanguage = "es", TextLanguage = "es", PlayerRoleTag = "2v2", CoachingPacingMode = "event_first" };
+    var widgets = analyzer.BuildRuntimeWidgets(rlCfg, isEn: false);
+    Assert(widgets.Count == 2 &&
+           widgets[0].Id == "rl_boost_hud" && widgets[0].ValueText == "10%" && widgets[0].AccentHex == "#FB7185" &&
+           widgets[1].Id == "rl_focus_hud" && widgets[1].Title == "GOAL REPLAY",
+        $"Unexpected RL runtime widgets: {string.Join(" | ", widgets.Select(w => $"{w.Id}:{w.Title}={w.ValueText}({w.AccentHex})"))}");
+    var digestMetrics = analyzer.BuildMetricsDigest(isEn: false);
+    Assert(digestMetrics.Contains("BoostProm=38%", StringComparison.Ordinal) &&
+           digestMetrics.Contains("DesperdicioSupersonic=1", StringComparison.Ordinal),
+        $"Unexpected RL metrics digest: {digestMetrics}");
+
+    // OverlayWidgetRegistry source-scoped replacement preserves user + post_match widgets
+    var reg = new OverlayWidgetRegistry();
+    reg.SetUserWidgets([new OverlayHudWidget { Id = "u1", Title = "User Note", Body = "Keep calm", Enabled = true }]);
+    reg.ReplaceRuntimeWidgetsBySource("post_match", [new OverlayHudWidget { Id = "post_match_drill", Title = "Foco", Body = "Mini-pads", Enabled = true }]);
+    reg.ReplaceRuntimeWidgetsBySource("telemetry", widgets);
+    var mergedWidgets = reg.Snapshot();
+    Assert(mergedWidgets.Count == 4, $"Expected 4 widgets (1 user + 1 post_match + 2 telemetry), got {mergedWidgets.Count}");
+    reg.ReplaceRuntimeWidgetsBySource("telemetry", []);
+    var afterClearTelemetry = reg.Snapshot();
+    Assert(afterClearTelemetry.Count == 2 &&
+           afterClearTelemetry.Any(w => w.Id == "u1") &&
+           afterClearTelemetry.Any(w => w.Id == "post_match_drill"),
+        "Clearing telemetry widgets must preserve user and post_match widgets");
+
+    // 2) Pre-goal ring buffer extraction strictly excludes post-goal/replay camera frames
+    var ring = new RecentFrameRingBuffer(maxFrames: 20, minSpacingMs: 50.0, macroMaxFrames: 20, macroMinSpacingMs: 500.0);
+    var goalUtc = DateTimeOffset.UtcNow;
+    double[] offsets = [-9.0, -6.8, -5.0, -3.2, -1.6, -0.3, 0.0];
+    for (int i = 0; i < offsets.Length; i++)
+    {
+        var ts = goalUtc.AddSeconds(offsets[i]);
+        ring.Record(new CapturedFrameData([0xFF, 0xD8, (byte)(i + 1), 0xFF, 0xD9], (ulong)(i + 100), i + 1, 1.0, 1.0, ts));
+    }
+    var preSeq = ring.SnapshotPreEventWindow(goalUtc, lookbackStartSeconds: 7.5, lookbackEndSeconds: 1.0, maxCount: 5);
+    Assert(preSeq.Count == 4, $"Expected 4 strictly pre-goal frames (-6.8,-5.0,-3.2,-1.6), got {preSeq.Count}");
+    Assert(preSeq[0].JpegBytes[2] == 2 && preSeq[^1].JpegBytes[2] == 5,
+        "Pre-goal window must exclude -9.0s (too old) and -0.3s/0.0s (explosion/replay camera)");
+    var preClip = ring.BuildPreEventClipPayload(new StubStoryboardComposer(), goalUtc,
+        fallbackFrame: new CapturedFrameData([0xFF, 0xD8, 0xEE, 0xFF, 0xD9], 9999UL, 99, 1.0, 1.0, goalUtc.AddSeconds(0.5)),
+        maxFrames: 4, isEn: false);
+    Assert(preClip.PanelCount == 4 && preClip.SequenceNote.Contains("Clip pre-gol", StringComparison.OrdinalIgnoreCase) &&
+           ring.LatestSample?.PerceptualHash != 9999UL,
+        "BuildPreEventClipPayload must not pollute ring buffer with replay-camera fallback frame");
+
+    // 3) TacticalSignalEvaluator one-shot TriggerGoalReplayReview + Freeplay detection (preserving Tests 53 & 56 invariants)
+    var rlProf = new GameProfile
+    {
+        Manifest = new GameManifest { GameId = "rocket_league", DisplayName = "Rocket League", CooldownSeconds = 5.0, CaptureFps = 4.0 },
+        DirectoryPath = string.Empty
+    };
+    var tracker = new TacticalSignalTracker();
+    var r1 = TacticalSignalEvaluator.Evaluate("LOCAL_WS_TELEMETRY: Resource=30%, Clock=03:20, Score=1-0, InReplay=1, OT=0", rlProf, tracker, isEn: false);
+    var r2 = TacticalSignalEvaluator.Evaluate("LOCAL_WS_TELEMETRY: Resource=30%, Clock=03:20, Score=1-0, InReplay=1, OT=0", rlProf, tracker, isEn: false);
+    var liveResume = TacticalSignalEvaluator.Evaluate("LOCAL_WS_TELEMETRY: Resource=33%, Clock=03:19, Score=1-0, InReplay=0, OT=0", rlProf, tracker, isEn: false);
+    var r3 = TacticalSignalEvaluator.Evaluate("LOCAL_WS_TELEMETRY: Resource=20%, Clock=02:50, Score=1-1, InReplay=1, OT=0", rlProf, tracker, isEn: false);
+    var fp = TacticalSignalEvaluator.Evaluate("RL_LOG: Freeplay activo", rlProf, tracker, isEn: false);
+    Assert(r1.ShouldSilence && r1.PhaseTag == "REPLAY_GOAL" && r1.TriggerGoalReplayReview, "First InReplay=1 must trigger one-shot Goal-Replay review while staying silent for normal live loop");
+    Assert(r2.ShouldSilence && !r2.TriggerGoalReplayReview, "Repeated InReplay=1 ticks must NOT re-trigger Goal-Replay review");
+    Assert(!liveResume.ShouldSilence && !liveResume.TriggerGoalReplayReview, "Resuming play resets Goal-Replay latch");
+    Assert(r3.ShouldSilence && r3.TriggerGoalReplayReview, "Next distinct goal must trigger Goal-Replay review cleanly");
+    Assert(fp.PhaseTag == "FREEPLAY" && !fp.ShouldSilence, $"Expected FREEPLAY phase tag, got {fp.PhaseTag}");
+
+    // 4) End-to-end CoachOrchestrator Goal-Replay micro-review + runtime HUD widget callback
+    var goalReviewTriggered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    int widgetCallbacks = 0;
+    IReadOnlyList<OverlayHudWidget> lastEmittedWidgets = [];
+    var sensor = new MutablePhaseTelemetrySensor("LOCAL_WS_TELEMETRY: Resource=12%, Speed=2250, Clock=03:00, Score=0-0, InReplay=0, OT=0");
+    var acc = new ProviderAccount { Provider = "opencode-go", Model = "hy4-flash", ApiKey = "k", Enabled = true, SupportsVisionOverride = true };
+    var goalProvider = new CallbackTelemetryProvider(acc, (telemetry, force) =>
+    {
+        if (telemetry.Contains("GOAL_REPLAY_REVIEW", StringComparison.OrdinalIgnoreCase))
+            goalReviewTriggered.TrySetResult(telemetry);
+        return new ProviderCallResult(new CoachResponse(true, UrgencyLevel.Medium, "Rotá por segundo palo tras el tiro", "Rotá por segundo palo tras el tiro", "[REPLAY_GOAL] Double commit previo"));
+    });
+    var overlayLog = new List<OverlayCalloutMessage>();
+    var overlaySpy = new MessageCapturingOverlay(overlayLog);
+    var voiceSpy = new RecordingVoice();
+    await using var router = new ProviderFailoverRouter([acc], _ => goalProvider);
+    await using var orch = new CoachOrchestrator(
+        new UserConfig
+        {
+            VoiceLanguage = "es",
+            TextLanguage = "es",
+            CoachingPacingMode = "event_first",
+            CommunicationMode = "text_only",
+            EnableOverlay = true,
+            MinInferenceIntervalSeconds = 1.0
+        },
+        [rlProf],
+        router,
+        new StubWindowDetector("RocketLeague.exe"),
+        new StubCapture(),
+        voiceSpy,
+        overlaySpy,
+        testMode: true,
+        forcedGameId: "rocket_league",
+        telemetrySensor: sensor,
+        storyboardComposer: new StubStoryboardComposer(),
+        onRuntimeWidgetsUpdated: list =>
+        {
+            Interlocked.Increment(ref widgetCallbacks);
+            lastEmittedWidgets = list;
+        });
+
+    await orch.StartAsync();
+    await Task.Delay(350); // allow live telemetry to emit widgets & populate ring buffer
+    Assert(Volatile.Read(ref widgetCallbacks) >= 1 && lastEmittedWidgets.Any(w => w.Id == "rl_boost_hud"),
+        "CoachOrchestrator must push dynamic RL boost HUD widget on live telemetry");
+
+    sensor.CurrentTelemetry = "LOCAL_WS_TELEMETRY: Resource=12%, Speed=0, Clock=02:55, Score=0-1, InReplay=1, OT=0";
+    var completedTask = await Task.WhenAny(goalReviewTriggered.Task, Task.Delay(4000));
+    Assert(completedTask == goalReviewTriggered.Task, "CoachOrchestrator must fire Goal-Replay micro-review on InReplay=1 rising edge");
+    var seenTelemetry = await goalReviewTriggered.Task;
+    Assert(seenTelemetry.Contains("GOAL_REPLAY_REVIEW", StringComparison.OrdinalIgnoreCase),
+        $"Goal-Replay turn must tag GOAL_REPLAY_REVIEW context, got: {seenTelemetry}");
+    await Task.Delay(200);
+    Assert(overlayLog.Any(m => m.Speaker == "REPLAY" && m.Text.Contains("segundo palo", StringComparison.OrdinalIgnoreCase)),
+        "Goal-Replay review must render on overlay with REPLAY badge");
+    await orch.StopAsync();
+
+    // 5) Pure C# UE3 Rocket League .replay binary header parser (no NuGet, read-only)
+    byte[] fakeReplayBytes = BuildSyntheticRocketLeagueReplay();
+    Assert(RocketLeagueReplayParser.TryParseHeader(fakeReplayBytes, out var parsedReplay) && parsedReplay is not null,
+        "RocketLeagueReplayParser must parse valid UE3 .replay header");
+    Assert(parsedReplay!.MapName == "UtopiaStadium_P" && parsedReplay.MatchType == "Online" &&
+           parsedReplay.TeamSize == 2 && parsedReplay.Team0Score == 3 && parsedReplay.Team1Score == 2 &&
+           parsedReplay.NumFrames == 9000 && Math.Abs(parsedReplay.DurationSeconds - 300.0) < 0.5,
+        $"Unexpected replay metadata: {parsedReplay}");
+    Assert(parsedReplay.PlayerStats.Count == 2 &&
+           parsedReplay.PlayerStats[0].Name == "Alice" && parsedReplay.PlayerStats[0].Goals == 2 && parsedReplay.PlayerStats[0].Saves == 3 &&
+           parsedReplay.PlayerStats[1].Name == "Bob" && parsedReplay.PlayerStats[1].Shots == 4,
+        "Replay PlayerStats must parse Name/Team/Score/Goals/Assists/Saves/Shots accurately");
+    Assert(parsedReplay.Goals.Count == 1 && parsedReplay.Goals[0].PlayerName == "Alice" &&
+           Math.Abs(parsedReplay.Goals[0].TimeSeconds - 42.0) < 0.2,
+        "Replay Goals list must parse frame timestamps and scorer");
+
+    var promptSummary = parsedReplay.FormatForPostMatchPrompt(isEn: false);
+    Assert(promptSummary.Contains("2v2", StringComparison.Ordinal) &&
+           promptSummary.Contains("Azul 3-2 Naranja", StringComparison.Ordinal) &&
+           promptSummary.Contains("0:42 Alice(T0)", StringComparison.Ordinal) &&
+           promptSummary.Contains("Alice(T0): G=2", StringComparison.Ordinal),
+        $"Unexpected replay post-match summary: {promptSummary}");
+
+    // Directory discovery + corrupt-input safety
+    var tmpDemos = Path.Combine(Path.GetTempPath(), $"hudmind-demos-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpDemos);
+    try
+    {
+        var replayFile = Path.Combine(tmpDemos, "match01.replay");
+        File.WriteAllBytes(replayFile, fakeReplayBytes);
+        Assert(RocketLeagueReplayParser.HasRecentReplayFile(tmpDemos, TimeSpan.FromMinutes(10)), "HasRecentReplayFile must detect fresh .replay");
+        Assert(RocketLeagueReplayParser.TryFindLatestRecentReplay(tmpDemos, TimeSpan.FromMinutes(10), out var foundSummary, out var foundPath) &&
+               foundSummary is not null && foundPath == replayFile && foundSummary.Team0Score == 3,
+            "TryFindLatestRecentReplay must parse newest .replay cleanly");
+        Assert(!RocketLeagueReplayParser.TryParseHeader([1, 2, 3, 4], out _), "Truncated replay must fail safely");
+        Assert(!RocketLeagueReplayParser.TryParseHeader(new byte[32], out _), "Zeroed invalid replay must fail safely");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpDemos, recursive: true); } catch { }
+    }
+});
+
+await RunTest("71. CS2 Pro Module (MR12 Economy, 40s C4 Countdown HUD, Pre-Death Review & Source 2 .dem Parser)", async () =>
+{
+    var cs2Mod = new Cs2CoachingModule();
+    var cfg = new UserConfig { VoiceLanguage = "es", TextLanguage = "es", PlayerRoleTag = "cs2_awp" };
+    var t0 = DateTimeOffset.UtcNow;
+
+    // Freeze time full buy + missing kit reminder
+    cs2Mod.ObserveTelemetry("CS2_GSI: Map=de_mirage, MapPhase=live, Round=6, RoundPhase=freezetime, Side=CT, HP=100, Armor=100, Money=$4800, Kit=0", TacticalEvaluation.Neutral, t0);
+    Assert(cs2Mod.Analyzer.ClassifyBuyCall(isEn: false) == "FULL BUY", "CT with $4800 must classify as FULL BUY");
+    var buyWidgets = cs2Mod.BuildRuntimeWidgets(cfg, isEn: false);
+    Assert(buyWidgets.Count == 2 && buyWidgets[0].Id == "cs2_econ_hud" && buyWidgets[0].ValueText == "$4800" &&
+           buyWidgets[1].Body.Contains("Kit", StringComparison.OrdinalIgnoreCase),
+        $"Expected CS2 freeze-time econ + kit reminder widgets, got: {string.Join(" | ", buyWidgets.Select(w => $"{w.Id}:{w.Body}"))}");
+
+    // Round 12 must advise spending all money
+    cs2Mod.ObserveTelemetry("CS2_GSI: Map=de_mirage, MapPhase=live, Round=12, RoundPhase=freezetime, Side=CT, HP=100, Armor=0, Money=$2900, Kit=0", TacticalEvaluation.Neutral, t0.AddSeconds(1));
+    Assert(cs2Mod.Analyzer.ClassifyBuyCall(isEn: true).Contains("SPEND ALL", StringComparison.OrdinalIgnoreCase), "Round 12 must advise SPEND ALL");
+
+    // Live round with $1500 bank & 0 armor increments EcoGearErrors + C4 40s live countdown widget
+    cs2Mod.ObserveTelemetry("CS2_GSI: Map=de_mirage, MapPhase=live, Round=12, RoundPhase=live, Side=CT, HP=100, Armor=0, Money=$1500, Kit=0, C4=planted", TacticalEvaluation.Neutral, t0.AddSeconds(2));
+    cs2Mod.ObserveTelemetry("CS2_GSI: Map=de_mirage, MapPhase=live, Round=12, RoundPhase=live, Side=CT, HP=100, Armor=0, Money=$1500, Kit=0, C4=planted", TacticalEvaluation.Neutral, t0.AddSeconds(34));
+    Assert(cs2Mod.Analyzer.EcoGearErrors == 1 && cs2Mod.Analyzer.TotalC4Plants == 1, "Expected 1 eco/armor error and 1 C4 plant");
+    Assert(cs2Mod.Analyzer.C4RemainingSeconds is >= 7.0 and <= 9.0, $"Expected ~8s remaining on C4, got {cs2Mod.Analyzer.C4RemainingSeconds}");
+    var c4Widgets = cs2Mod.BuildRuntimeWidgets(cfg, isEn: false);
+    Assert(c4Widgets[0].Id == "cs2_c4_hud" && c4Widgets[0].AccentHex == "#EF4444" && c4Widgets[0].Body.Contains("10s", StringComparison.Ordinal),
+        $"Expected critical red 10s no-kit C4 timer widget, got {c4Widgets[0].Id}/{c4Widgets[0].AccentHex}/{c4Widgets[0].Body}");
+
+    // Pre-death micro-review request on DEAD_REVIEW trigger
+    var deathEval = new TacticalEvaluation("DEAD_REVIEW", ShouldSilence: false, ShouldDelayNonUrgent: false, TriggerImmediate: true, MatchEnded: false, CooldownMultiplier: 0.8, DeterministicFact: "CS2 Muerto");
+    var preDeath = cs2Mod.TryCreatePreEventReviewRequest(deathEval, isEn: false);
+    Assert(preDeath is not null && preDeath.ReviewTag == "PRE_DEATH_REVIEW" && preDeath.OverlayBadge == "DEATH",
+        "CS2 module must emit PRE_DEATH_REVIEW on first death tick");
+
+    var cs2Prof = new GameProfile { Manifest = new GameManifest { GameId = "cs2", DisplayName = "Counter-Strike 2" }, DirectoryPath = string.Empty };
+    var preDeathPrompt = CompactWireProtocol.BuildRealtimePrompt(cs2Prof, cfg, "", forceAdvice: true, visualTimeline: "PRE_DEATH_REVIEW | [Clip pre-gol]");
+    Assert(preDeathPrompt.Contains("MICRO-REVISIÓN PRE-MUERTE", StringComparison.OrdinalIgnoreCase) &&
+           preDeathPrompt.Contains("DEAD_REVIEW|", StringComparison.OrdinalIgnoreCase),
+        $"Expected PRE_DEATH_REVIEW prompt directive: {preDeathPrompt}");
+
+    // Pure C# Source 2 CS2 .dem parser + external sidecar merge
+    byte[] fakeDem = BuildSyntheticCs2Demo("de_mirage", "Valve Dedicated", "ProPlayer", playbackSec: 2145.0f, ticks: 137280, frames: 68640);
+    Assert(Cs2DemoParser.TryParseHeader(fakeDem, out var parsedDem) && parsedDem is not null, "Cs2DemoParser must parse valid PBDEMS2 header");
+    Assert(parsedDem!.MapName == "de_mirage" && parsedDem.ClientName == "ProPlayer" &&
+           parsedDem.PlaybackTicks == 137280 && Math.Abs(parsedDem.PlaybackTimeSeconds - 2145.0f) < 1.0f,
+        $"Unexpected CS2 demo summary: {parsedDem}");
+
+    var tmpDemDir = Path.Combine(Path.GetTempPath(), $"hudmind-cs2dem-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpDemDir);
+    try
+    {
+        File.WriteAllBytes(Path.Combine(tmpDemDir, "match_mirage.dem"), fakeDem);
+        var sidecar = new StubExternalSidecar(new Dictionary<string, double> { ["ttd_ms"] = 485.0, ["counter_strafe_pct"] = 84.5 });
+        var replayRes = await cs2Mod.TryAnalyzeLatestReplayAsync(tmpDemDir, TimeSpan.FromMinutes(30), isEn: false, sidecar);
+        Assert(replayRes is not null && replayRes.EnrichedByExternalSidecar &&
+               replayRes.MapName == "de_mirage" &&
+               replayRes.PromptSummary.Contains("ttd_ms=485", StringComparison.Ordinal) &&
+               replayRes.NumericMetrics["counter_strafe_pct"] == 84.5,
+            $"CS2 module must merge Source 2 .dem header with optional sidecar metrics: {replayRes?.PromptSummary}");
+        Assert(!Cs2DemoParser.TryParseHeader("NOTADEMO123456789012345"u8, out _), "Invalid demo magic must fail safely");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpDemDir, recursive: true); } catch { }
+    }
+});
+
+await RunTest("72. AoE2:DE Pro Module (Build-Order Checklist HUD, Macro Alerts, Age-Up Review & .aoe2record Parser)", async () =>
+{
+    var aoeMod = new Aoe2CoachingModule();
+    var cfg = new UserConfig { VoiceLanguage = "es", TextLanguage = "es", PlayerRoleTag = "aoe2_archers" };
+    var t0 = DateTimeOffset.UtcNow;
+
+    // Dark Age progress -> Housed + Idle Villagers + Wood float + Feudal Age transition
+    aoeMod.ObserveTelemetry("LOCAL_WS_TELEMETRY: Clock=05:10, Pop=18/20, Wood=650, Food=510, Gold=80, Idle=2, Age=DARK, Civ=Britons", TacticalEvaluation.Neutral, t0);
+    Assert(aoeMod.Analyzer.HousedAlerts == 1 && aoeMod.Analyzer.IdleVillagerAlerts == 1 && aoeMod.Analyzer.ResourceFloatAlerts == 1,
+        $"Expected 1 housed, 1 idle, 1 float alert; got H={aoeMod.Analyzer.HousedAlerts}, I={aoeMod.Analyzer.IdleVillagerAlerts}, F={aoeMod.Analyzer.ResourceFloatAlerts}");
+
+    var widgets = aoeMod.BuildRuntimeWidgets(cfg, isEn: false);
+    Assert(widgets.Count == 2 &&
+           widgets[0].Id == "aoe2_build_hud" && widgets[0].Kind == OverlayWidgetKind.Checklist &&
+           widgets[0].Title.Contains("Arqueros", StringComparison.OrdinalIgnoreCase) &&
+           widgets[0].Body.Contains("▶", StringComparison.Ordinal) &&
+           widgets[1].Id == "aoe2_macro_hud" && widgets[1].AccentHex == "#FB7185",
+        $"Unexpected AoE2 HUD widgets: {string.Join(" | ", widgets.Select(w => $"{w.Id}:{w.Title}={w.Body}"))}");
+
+    // First milestone from float, then Age transition to Feudal triggers AOE2_MACRO_REVIEW
+    var floatReq = aoeMod.TryCreatePreEventReviewRequest(TacticalEvaluation.Neutral, isEn: false);
+    Assert(floatReq is not null && floatReq.ReviewTag.Contains("MACRO_FLOAT", StringComparison.Ordinal), "Sustained resource float must emit AoE2 macro check-in");
+    aoeMod.ObserveTelemetry("LOCAL_WS_TELEMETRY: Clock=08:15, Pop=21/30, Wood=240, Food=220, Gold=100, Idle=0, Age=FEUDAL", TacticalEvaluation.Neutral, t0.AddMinutes(3));
+    var ageReq = aoeMod.TryCreatePreEventReviewRequest(TacticalEvaluation.Neutral, isEn: false);
+    Assert(ageReq is not null && ageReq.ReviewTag == "AOE2_MACRO_REVIEW:AGE_FEUDAL" && ageReq.OverlayBadge == "MACRO",
+        $"Expected AGE_FEUDAL macro review trigger, got {ageReq?.ReviewTag}");
+
+    // Pure C# Deflate .aoe2record header parser + sidecar enrichment
+    byte[] fakeRecord = BuildSyntheticAoe2Record("VER 9.5", 64.2f, "map:Arabia.rms;player:Viper;player:Hera;");
+    Assert(Aoe2ReplayParser.TryParseHeader(fakeRecord, fakeRecord.Length, out var parsedRec) && parsedRec is not null,
+        "Aoe2ReplayParser must decompress and parse valid .aoe2record header");
+    Assert(parsedRec!.VersionString == "VER 9.5" && Math.Abs(parsedRec.SaveVersion - 64.2f) < 0.1f &&
+           parsedRec.MapOrScenarioHint.Contains("Arabia", StringComparison.OrdinalIgnoreCase) &&
+           parsedRec.DetectedPlayers.Contains("Viper"),
+        $"Unexpected AoE2 record metadata: {parsedRec}");
+
+    var tmpSaveDir = Path.Combine(Path.GetTempPath(), $"hudmind-aoe2-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpSaveDir);
+    try
+    {
+        File.WriteAllBytes(Path.Combine(tmpSaveDir, "MP_Replay_v101.aoe2record"), fakeRecord);
+        var sidecar = new StubExternalSidecar(new Dictionary<string, double> { ["tc_idle_sec"] = 18.0, ["eapm"] = 54.0 });
+        var res = await aoeMod.TryAnalyzeLatestReplayAsync(tmpSaveDir, TimeSpan.FromMinutes(30), isEn: false, sidecar);
+        Assert(res is not null && res.EnrichedByExternalSidecar &&
+               res.PromptSummary.Contains("tc_idle_sec=18", StringComparison.Ordinal) &&
+               res.PromptSummary.Contains("Viper", StringComparison.Ordinal),
+            $"AoE2 replay result mismatch: {res?.PromptSummary}");
+        Assert(!Aoe2ReplayParser.TryParseHeader([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 16, out _),
+            "Corrupt .aoe2record must fail safely");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpSaveDir, recursive: true); } catch { }
+    }
+});
+
+await RunTest("73. Universal Fallback Module, Multi-Match Analytics Trends & SIMD Hybrid Vector Memory", async () =>
+{
+    // 1) GameModuleRegistry serves dedicated modules AND UniversalCoachingModule fallback for any other game
+    var reg = GameModuleRegistry.CreateDefault();
+    Assert(reg.CreateForGame("rocket_league") is RocketLeagueCoachingModule, "RL module must resolve");
+    Assert(reg.CreateForGame("cs2") is Cs2CoachingModule, "CS2 module must resolve");
+    Assert(reg.CreateForGame("aoe2_de") is Aoe2CoachingModule, "AoE2 module must resolve");
+    var valMod = reg.CreateForGame("valorant", "VALORANT");
+    Assert(valMod is UniversalCoachingModule && valMod.GameId == "valorant", "Any non-specialized game must receive UniversalCoachingModule");
+
+    var valDeathEval = new TacticalEvaluation("DEAD_REVIEW", false, false, true, false, 0.8, "Valorant muerto en Mid");
+    valMod!.ObserveTelemetry("VAL_LOG: Partida en curso", valDeathEval, DateTimeOffset.UtcNow);
+    var valWidgets = valMod.BuildRuntimeWidgets(new UserConfig(), isEn: false);
+    Assert(valWidgets.Count == 1 && valWidgets[0].Body.Contains("Mid", StringComparison.Ordinal), "Universal module must emit live HUD status widget");
+    Assert(valMod.TryCreatePreEventReviewRequest(valDeathEval, isEn: false)?.ReviewTag == "PRE_DEATH_REVIEW",
+        "Universal module must support pre-death micro-review on any game");
+
+    // 2) MatchAnalyticsStore multi-match trends (Last 5 vs Previous baseline) + persistence + merge by MatchId
+    var tmpDir = Path.Combine(Path.GetTempPath(), $"hudmind-pro-analytics-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpDir);
+    try
+    {
+        var analyticsPath = Path.Combine(tmpDir, "analytics_history.json");
+        var store = new MatchAnalyticsStore(analyticsPath);
+        // 5 older baseline matches with 28% zero-boost, then 5 recent matches improved to 12% zero-boost
+        for (int i = 0; i < 5; i++)
+        {
+            store.RecordMatch(new MatchAnalyticsRecord
+            {
+                MatchId = $"old_{i}",
+                GameId = "rocket_league",
+                MapOrMode = "2v2",
+                Metrics = new Dictionary<string, double> { ["zero_boost_pct"] = 28.0, ["avg_boost_pct"] = 36.0 }
+            });
+        }
+        for (int i = 0; i < 5; i++)
+        {
+            store.RecordMatch(new MatchAnalyticsRecord
+            {
+                MatchId = $"new_{i}",
+                GameId = "rocket_league",
+                MapOrMode = "2v2",
+                Metrics = new Dictionary<string, double> { ["zero_boost_pct"] = 12.0, ["avg_boost_pct"] = 48.0 }
+            });
+        }
+        // Merge replay score into existing match without duplicating record count
+        store.RecordMatch(new MatchAnalyticsRecord
+        {
+            MatchId = "new_4",
+            GameId = "rocket_league",
+            Scoreline = "4-2",
+            Metrics = new Dictionary<string, double> { ["goals"] = 3 }
+        });
+
+        var reloaded = new MatchAnalyticsStore(analyticsPath);
+        Assert(reloaded.GetMatches("rocket_league").Count == 10, $"Expected 10 deduplicated matches, got {reloaded.GetMatches("rocket_league").Count}");
+        var report = reloaded.BuildTrendReport("rocket_league", recentWindow: 5, baselineWindow: 15);
+        var zeroTrend = report.Trends.First(t => t.MetricKey == "zero_boost_pct");
+        Assert(Math.Abs(zeroTrend.RecentAverage - 12.0) < 0.1 && Math.Abs(zeroTrend.BaselineAverage - 28.0) < 0.1 &&
+               Math.Abs(zeroTrend.Delta - (-16.0)) < 0.1,
+            $"Expected -16% zero-boost improvement delta, got {zeroTrend}");
+        var promptTrends = reloaded.FormatTrendPromptSummary("rocket_league", isEn: false);
+        Assert(promptTrends.Contains("10 partidas", StringComparison.Ordinal) && promptTrends.Contains("-16", StringComparison.Ordinal),
+            $"Unexpected trend summary: {promptTrends}");
+
+        // 3) HybridVectorMemory SIMD cosine + RRF + SHA-256 cache + reload persistence
+        var vecPath = Path.Combine(tmpDir, "rag_vectors.json");
+        var vMem = new HybridVectorMemory(vecPath);
+        var fakeEmbedder = new StubVectorEmbedder(text =>
+            text.Contains("mirage", StringComparison.OrdinalIgnoreCase) || text.Contains("humo", StringComparison.OrdinalIgnoreCase)
+                ? [0.95f, 0.05f, 0.02f, 0.01f, 0.90f, 0.05f, 0.01f, 0.01f]
+                : [0.05f, 0.95f, 0.01f, 0.02f, 0.05f, 0.90f, 0.02f, 0.01f]);
+
+        await vMem.UpsertDocumentAsync("rev1", "cs2", "match_note", "Mirage Mid", "Muerte repetida en Mid sin humo de ventana", ["mirage"], fakeEmbedder);
+        await vMem.UpsertDocumentAsync("rev2", "cs2", "match_note", "Inferno Banana", "Buen control con molotov y HE en Banana", ["inferno"], fakeEmbedder);
+        Assert(fakeEmbedder.Calls == 2, $"Expected 2 embed calls, got {fakeEmbedder.Calls}");
+        // Same content hash must skip re-embedding!
+        await vMem.UpsertDocumentAsync("rev1", "cs2", "match_note", "Mirage Mid", "Muerte repetida en Mid sin humo de ventana", ["mirage"], fakeEmbedder);
+        Assert(fakeEmbedder.Calls == 2, "Identical content hash must hit cache without calling embedding API again");
+
+        var reloadedVec = new HybridVectorMemory(vecPath);
+        var hits = await reloadedVec.SearchHybridAsync("cs2", "como cruzar mirage con humo", fakeEmbedder, topK: 2);
+        Assert(hits.Count >= 1 && hits[0].Document.Id == "rev1" && hits[0].SemanticScore > 0.95,
+            $"Hybrid SIMD search should rank rev1 first with high semantic score, got {hits.FirstOrDefault()?.Document.Id} ({hits.FirstOrDefault()?.SemanticScore:F2})");
+        Assert(Math.Abs(HybridVectorMemory.CosineSimilaritySimd([1, 0, 0, 0, 1, 0, 0, 0], [1, 0, 0, 0, 1, 0, 0, 0]) - 1.0) < 0.001,
+            "SIMD cosine of identical vectors must equal 1.0");
+
+        // 4) UserConfig GPU + LocalHudVision persistence
+        var repo = new ConfigRepository(tmpDir);
+        var proCfg = new UserConfig { EnableGpuAcceleration = true, EnableLocalHudVision = false, PreferredAoe2BuildOrder = "fast_castle" };
+        repo.SaveUserConfig(proCfg);
+        var loadedCfg = repo.LoadUserConfig();
+        Assert(loadedCfg.EnableGpuAcceleration && !loadedCfg.EnableLocalHudVision && loadedCfg.PreferredAoe2BuildOrder == "fast_castle",
+            "GPU mode, local HUD vision, and AoE2 build order must persist cleanly");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpDir, recursive: true); } catch { }
+    }
+});
+
 Console.WriteLine($"\nRESULT: {passed} passed, {failed} failed.");
 Environment.Exit(failed > 0 ? 1 : 0);
 
@@ -3821,6 +4556,216 @@ static byte[] MakeSinePcm16(int samples, short amplitude)
         bytes[i * 2 + 1] = (byte)((v >> 8) & 0xFF);
     }
     return bytes;
+}
+
+static byte[] BuildSyntheticRocketLeagueReplay()
+{
+    using var headerMs = new MemoryStream();
+    using (var bw = new BinaryWriter(headerMs, Encoding.UTF8, leaveOpen: true))
+    {
+        void WriteFString(string s)
+        {
+            var raw = Encoding.UTF8.GetBytes(s);
+            bw.Write(raw.Length + 1);
+            bw.Write(raw);
+            bw.Write((byte)0);
+        }
+
+        void WriteIntProp(string name, int val)
+        {
+            WriteFString(name);
+            WriteFString("IntProperty");
+            bw.Write(4);
+            bw.Write(0);
+            bw.Write(val);
+        }
+
+        void WriteFloatProp(string name, float val)
+        {
+            WriteFString(name);
+            WriteFString("FloatProperty");
+            bw.Write(4);
+            bw.Write(0);
+            bw.Write(val);
+        }
+
+        void WriteBoolProp(string name, bool val)
+        {
+            WriteFString(name);
+            WriteFString("BoolProperty");
+            bw.Write(1);
+            bw.Write(0);
+            bw.Write((byte)(val ? 1 : 0));
+        }
+
+        void WriteStrProp(string name, string val, string typeName = "StrProperty")
+        {
+            WriteFString(name);
+            WriteFString(typeName);
+            bw.Write(val.Length + 5);
+            bw.Write(0);
+            WriteFString(val);
+        }
+
+        void WriteByteProp(string name, string enumName, string? enumVal)
+        {
+            WriteFString(name);
+            WriteFString("ByteProperty");
+            bw.Write(enumVal is null ? 0 : enumVal.Length + 5);
+            bw.Write(0);
+            WriteFString(enumName);
+            if (enumVal is not null)
+                WriteFString(enumVal);
+        }
+
+        // Engine version 868, licensee 32, netVersion 10
+        bw.Write(868);
+        bw.Write(32);
+        bw.Write(10);
+        WriteFString("TAGame.Replay_Soccar_TA");
+
+        WriteIntProp("TeamSize", 2);
+        WriteIntProp("Team0Score", 3);
+        WriteIntProp("Team1Score", 2);
+        WriteIntProp("NumFrames", 9000);
+        WriteFloatProp("RecordFPS", 30.0f);
+        WriteStrProp("MapName", "UtopiaStadium_P", "NameProperty");
+        WriteStrProp("MatchType", "Online", "NameProperty");
+        WriteStrProp("Date", "2026-12-07 20-15-00");
+        WriteByteProp("Platform", "OnlinePlatform", "OnlinePlatform_Epic");
+        WriteByteProp("LegacyPlatform", "OnlinePlatform_Steam", null);
+
+        // PlayerStats ArrayProperty
+        WriteFString("PlayerStats");
+        WriteFString("ArrayProperty");
+        bw.Write(0);
+        bw.Write(0);
+        bw.Write(2);
+        WriteStrProp("Name", "Alice");
+        WriteIntProp("Team", 0);
+        WriteIntProp("Score", 620);
+        WriteIntProp("Goals", 2);
+        WriteIntProp("Assists", 1);
+        WriteIntProp("Saves", 3);
+        WriteIntProp("Shots", 5);
+        WriteBoolProp("bBot", false);
+        WriteFString("None");
+
+        WriteStrProp("Name", "Bob");
+        WriteIntProp("Team", 1);
+        WriteIntProp("Score", 410);
+        WriteIntProp("Goals", 1);
+        WriteIntProp("Assists", 0);
+        WriteIntProp("Saves", 1);
+        WriteIntProp("Shots", 4);
+        WriteBoolProp("bBot", false);
+        WriteFString("None");
+
+        // Goals ArrayProperty
+        WriteFString("Goals");
+        WriteFString("ArrayProperty");
+        bw.Write(0);
+        bw.Write(0);
+        bw.Write(1);
+        WriteIntProp("frame", 1260);
+        WriteStrProp("PlayerName", "Alice");
+        WriteIntProp("PlayerTeam", 0);
+        WriteFString("None");
+
+        WriteFString("None");
+    }
+
+    var headerBytes = headerMs.ToArray();
+    using var fullMs = new MemoryStream();
+    using (var bw = new BinaryWriter(fullMs, Encoding.UTF8, leaveOpen: true))
+    {
+        bw.Write(headerBytes.Length);
+        bw.Write(0x12345678);
+        bw.Write(headerBytes);
+        bw.Write(0);
+    }
+    return fullMs.ToArray();
+}
+
+static byte[] BuildSyntheticCs2Demo(string mapName, string serverName, string clientName, float playbackSec, int ticks, int frames)
+{
+    static void WriteVarint(Stream s, ulong val)
+    {
+        while (val >= 0x80)
+        {
+            s.WriteByte((byte)((val & 0x7F) | 0x80));
+            val >>= 7;
+        }
+        s.WriteByte((byte)val);
+    }
+
+    static void WriteProtoString(Stream s, int field, string val)
+    {
+        var bytes = Encoding.UTF8.GetBytes(val);
+        WriteVarint(s, (ulong)((field << 3) | 2));
+        WriteVarint(s, (ulong)bytes.Length);
+        s.Write(bytes);
+    }
+
+    using var headerMsg = new MemoryStream();
+    WriteProtoString(headerMsg, 1, "PBDEMS2");
+    WriteVarint(headerMsg, (2 << 3) | 0);
+    WriteVarint(headerMsg, 14000);
+    WriteProtoString(headerMsg, 3, serverName);
+    WriteProtoString(headerMsg, 4, clientName);
+    WriteProtoString(headerMsg, 5, mapName);
+    WriteProtoString(headerMsg, 6, "csgo");
+    var headerPayload = headerMsg.ToArray();
+
+    using var infoMsg = new MemoryStream();
+    WriteVarint(infoMsg, (1 << 3) | 5);
+    infoMsg.Write(BitConverter.GetBytes(playbackSec));
+    WriteVarint(infoMsg, (2 << 3) | 0);
+    WriteVarint(infoMsg, (ulong)ticks);
+    WriteVarint(infoMsg, (3 << 3) | 0);
+    WriteVarint(infoMsg, (ulong)frames);
+    var infoPayload = infoMsg.ToArray();
+
+    using var bodyMs = new MemoryStream();
+    // Frame 1: DEM_FileHeader (cmd = 1)
+    WriteVarint(bodyMs, 1);
+    WriteVarint(bodyMs, 0);
+    WriteVarint(bodyMs, (ulong)headerPayload.Length);
+    bodyMs.Write(headerPayload);
+
+    int fileInfoOffset = 16 + (int)bodyMs.Length;
+    // Frame 2: DEM_FileInfo (cmd = 2)
+    WriteVarint(bodyMs, 2);
+    WriteVarint(bodyMs, (ulong)ticks);
+    WriteVarint(bodyMs, (ulong)infoPayload.Length);
+    bodyMs.Write(infoPayload);
+
+    using var fullMs = new MemoryStream();
+    fullMs.Write("PBDEMS2\0"u8);
+    fullMs.Write(BitConverter.GetBytes(fileInfoOffset));
+    fullMs.Write(BitConverter.GetBytes(0)); // spawngroupsOffset
+    fullMs.Write(bodyMs.ToArray());
+    return fullMs.ToArray();
+}
+
+static byte[] BuildSyntheticAoe2Record(string verString, float saveVersion, string metadataTags)
+{
+    using var rawHeader = new MemoryStream();
+    rawHeader.Write(Encoding.ASCII.GetBytes(verString));
+    rawHeader.WriteByte(0);
+    rawHeader.Write(BitConverter.GetBytes(saveVersion));
+    rawHeader.Write(Encoding.ASCII.GetBytes(metadataTags));
+
+    using var compMs = new MemoryStream();
+    using (var defl = new DeflateStream(compMs, CompressionLevel.Optimal, leaveOpen: true))
+        defl.Write(rawHeader.ToArray());
+    var compBytes = compMs.ToArray();
+
+    using var fullMs = new MemoryStream();
+    fullMs.Write(BitConverter.GetBytes(compBytes.Length + 8));
+    fullMs.Write(BitConverter.GetBytes(0)); // nextPos
+    fullMs.Write(compBytes);
+    return fullMs.ToArray();
 }
 
 sealed class StubProvider(ProviderAccount account, int delayMs, ProviderCallResult outcome) : IAIProvider
@@ -4291,4 +5236,54 @@ sealed class OverlayFeedBufferSink(OverlayFeedBuffer buffer, Func<DateTimeOffset
 
     public void ShowMessage(OverlayCalloutMessage message) =>
         buffer.Upsert(message, clock());
+}
+
+sealed class WidgetSpyOverlay(Action<IReadOnlyList<OverlayHudWidget>> onWidgets) : IOverlayOutputService
+{
+    public void ShowCallout(string text, UrgencyLevel urgency, string title, double durationSeconds) { }
+    public void SetHudWidgets(IReadOnlyList<OverlayHudWidget> widgets) => onWidgets(widgets);
+}
+
+sealed class MessageCapturingOverlay(List<OverlayCalloutMessage> sink) : IOverlayOutputService
+{
+    private readonly object _lock = new();
+    public void ShowCallout(string text, UrgencyLevel urgency, string title, double durationSeconds)
+    {
+        lock (_lock) sink.Add(new OverlayCalloutMessage(text, urgency, title, durationSeconds));
+    }
+    public void ShowMessage(OverlayCalloutMessage message)
+    {
+        lock (_lock) sink.Add(message);
+    }
+}
+
+sealed class CallbackTelemetryProvider(
+    ProviderAccount account,
+    Func<string, bool, ProviderCallResult> onAnalyze) : IAIProvider
+{
+    public ProviderAccount Account { get; } = account;
+    public Task PrewarmAsync(CancellationToken ct = default) => Task.CompletedTask;
+    public Task<ProviderCallResult> AnalyzeFrameAsync(
+        byte[] jpegBytes, GameProfile profile, UserConfig config, string recentHistory,
+        bool forceAdvice, string spatialTelemetry = "", HudSensorSnapshot? sensorSnapshot = null,
+        CancellationToken ct = default) =>
+        Task.FromResult(onAnalyze(spatialTelemetry, forceAdvice));
+    public Task<(bool Ok, string Message)> TestConnectionAsync(CancellationToken ct = default) => Task.FromResult((true, "ok"));
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+sealed class StubExternalSidecar(IReadOnlyDictionary<string, double>? metrics) : IExternalReplaySidecar
+{
+    public Task<IReadOnlyDictionary<string, double>?> TryAnalyzeReplayAsync(string gameId, string replayFilePath, CancellationToken ct = default) =>
+        Task.FromResult(metrics);
+}
+
+sealed class StubVectorEmbedder(Func<string, float[]> onEmbed) : ITextEmbeddingClient
+{
+    public int Calls;
+    public Task<float[]?> EmbedAsync(string text, CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref Calls);
+        return Task.FromResult<float[]?>(onEmbed(text));
+    }
 }
