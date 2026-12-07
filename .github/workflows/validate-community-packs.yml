@@ -1,0 +1,57 @@
+name: Validate Community Hub Packs
+
+on:
+  pull_request:
+    paths:
+      - 'community-hub/**'
+  push:
+    branches:
+      - main
+    paths:
+      - 'community-hub/**'
+
+permissions:
+  contents: read
+
+jobs:
+  validate-hub-catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate community-hub/index.json schema and supply-chain rules
+        shell: pwsh
+        run: |
+          $raw = Get-Content -Path "community-hub/index.json" -Raw -Encoding utf8
+          $cat = $raw | ConvertFrom-Json
+          if ($cat.schema_version -ne 1) { throw "Unsupported schema_version: $($cat.schema_version)" }
+          if (-not $cat.packs -or $cat.packs.Count -lt 1) { throw "Catalog must contain at least one pack." }
+
+          $allowedHosts = @("github.com", "raw.githubusercontent.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
+          $seenIds = @{}
+
+          foreach ($p in $cat.packs) {
+            if ($p.pack_id -notmatch '^[a-z0-9][a-z0-9_-]{2,48}$') { throw "Invalid pack_id: $($p.pack_id)" }
+            if ($p.game_id -notmatch '^[a-z0-9][a-z0-9_-]{2,48}$') { throw "Invalid game_id: $($p.game_id)" }
+            if ($p.version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { throw "Invalid SemVer version for $($p.pack_id): $($p.version)" }
+            $key = "$($p.game_id):$($p.pack_id)"
+            if ($seenIds.ContainsKey($key)) { throw "Duplicate pack key: $key" }
+            $seenIds[$key] = $true
+
+            if (-not [string]::IsNullOrWhiteSpace($p.download_url)) {
+              $uri = [Uri]$p.download_url
+              if ($uri.Scheme -ne "https" -or ($allowedHosts -notcontains $uri.Host.ToLowerInvariant())) {
+                throw "Download URL must use an allowlisted GitHub HTTPS host: $($p.download_url)"
+              }
+              if ($p.sha256 -notmatch '^[0-9a-fA-F]{64}$') {
+                throw "Remote pack $($p.pack_id) must declare a valid 64-char SHA-256 checksum."
+              }
+              if (-not $p.download_url.EndsWith(".hudpack", [StringComparison]::OrdinalIgnoreCase)) {
+                throw "Remote pack $($p.pack_id) download_url must end with .hudpack"
+              }
+            } elseif ([string]::IsNullOrWhiteSpace($p.inline_knowledge_markdown)) {
+              throw "Pack $($p.pack_id) must specify either download_url+sha256 or inline_knowledge_markdown."
+            }
+          }
+          Write-Host "Validated $($cat.packs.Count) community-hub catalog pack(s) cleanly."
