@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using HUDMind.Core.Accessibility;
 using HUDMind.Core.AI;
 using HUDMind.Core.AI.LiveBackends;
 using HUDMind.Core.Analytics;
@@ -4793,6 +4794,248 @@ await RunTest("76. UserConfig WCAG accessibility themes, font zoom clamping, Sim
         loaded.ResetPreferencesToDefaults();
         Assert(loaded.HasCompletedOnboarding && loaded.UiThemeMode == "modern_dark" && Math.Abs(loaded.UiFontScale - 1.0) < 0.001 && loaded.SimpleUiMode && !loaded.SpeakUiAnnouncements,
             "ResetPreferencesToDefaults must reset accessibility preferences while keeping HasCompletedOnboarding");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpRoot, recursive: true); } catch { }
+    }
+    return Task.CompletedTask;
+});
+
+// 77. Mathematical W3C WCAG 2.1 AA/AAA Contrast Matrix Audit across all 3 accessibility themes + OS High Contrast escalation
+await RunTest("77. AccessibilityThemeCatalog enforces W3C WCAG 2.1 AA/AAA contrast ratios on every palette", () =>
+{
+    Assert(Math.Abs(AccessibilityThemeCatalog.ComputeContrastRatio("#FFFFFF", "#000000") - 21.0) < 0.01, "Black/White contrast must be 21:1");
+    Assert(Math.Abs(AccessibilityThemeCatalog.ComputeContrastRatio("#FFFFFF", "#FFFFFF") - 1.0) < 0.001, "Identical color contrast must be 1:1");
+
+    // 1) Modern Dark (WCAG AA+ >= 4.5:1 buttons, >= 7:1 muted text, >= 12:1 primary text)
+    var dark = AccessibilityThemeCatalog.GetPalette("modern_dark", systemHighContrast: false);
+    Assert(dark.ThemeId == "modern_dark", "Expected modern_dark theme");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(dark.FgText, dark.BgRoot) >= 12.0, "Modern Dark primary text on root < 12:1");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(dark.FgText, dark.BgCard) >= 12.0, "Modern Dark primary text on card < 12:1");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(dark.FgMuted, dark.BgCard) >= 7.0, "Modern Dark muted text on card < 7:1");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(dark.PrimaryBtnFg, dark.PrimaryBtnBg) >= 4.5,
+        $"Modern Dark primary button contrast failed WCAG AA ({AccessibilityThemeCatalog.ComputeContrastRatio(dark.PrimaryBtnFg, dark.PrimaryBtnBg):F2}:1)");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(dark.FocusRing, dark.BgCard) >= 9.0, "Modern Dark focus ring contrast < 9:1");
+
+    // 2) High Contrast Dark (WCAG AAA >= 7:1 everywhere, >= 14:1 text/buttons/focus)
+    var hcDark = AccessibilityThemeCatalog.GetPalette("high_contrast_dark", systemHighContrast: false);
+    Assert(hcDark.ThemeId == "high_contrast_dark", "Expected high_contrast_dark theme");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(hcDark.FgText, hcDark.BgRoot) >= 20.5, "HC Dark primary text must be ~21:1");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(hcDark.FgMuted, hcDark.BgCard) >= 14.0, "HC Dark muted text < 14:1");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(hcDark.PrimaryBtnFg, hcDark.PrimaryBtnBg) >= 14.0, "HC Dark primary button < 14:1");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(hcDark.FocusRing, hcDark.BgCard) >= 14.0, "HC Dark focus ring < 14:1");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(hcDark.AccentGreen, hcDark.BgCard) >= 7.0 &&
+           AccessibilityThemeCatalog.ComputeContrastRatio(hcDark.AccentAmber, hcDark.BgCard) >= 7.0 &&
+           AccessibilityThemeCatalog.ComputeContrastRatio(hcDark.AccentRed, hcDark.BgCard) >= 7.0,
+        "HC Dark semantic colors must all exceed WCAG AAA 7:1");
+
+    // 3) High Contrast Light (WCAG AAA >= 7:1 everywhere)
+    var hcLight = AccessibilityThemeCatalog.GetPalette("high_contrast_light", systemHighContrast: false);
+    Assert(hcLight.ThemeId == "high_contrast_light", "Expected high_contrast_light theme");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(hcLight.FgText, hcLight.BgRoot) >= 18.0, "HC Light primary text on white < 18:1");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(hcLight.FgText, hcLight.BgSidebar) >= 15.0, "HC Light primary text on sidebar < 15:1");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(hcLight.FgMuted, hcLight.BgSidebar) >= 7.0, "HC Light muted text on sidebar < 7:1");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(hcLight.PrimaryBtnFg, hcLight.PrimaryBtnBg) >= 7.0,
+        $"HC Light primary button must meet WCAG AAA >= 7:1 ({AccessibilityThemeCatalog.ComputeContrastRatio(hcLight.PrimaryBtnFg, hcLight.PrimaryBtnBg):F2}:1)");
+    Assert(AccessibilityThemeCatalog.ComputeContrastRatio(hcLight.AccentBlue, hcLight.BgCard) >= 7.0 &&
+           AccessibilityThemeCatalog.ComputeContrastRatio(hcLight.AccentGreen, hcLight.BgCard) >= 7.0 &&
+           AccessibilityThemeCatalog.ComputeContrastRatio(hcLight.AccentAmber, hcLight.BgCard) >= 7.0 &&
+           AccessibilityThemeCatalog.ComputeContrastRatio(hcLight.AccentRed, hcLight.BgCard) >= 7.0,
+        "HC Light semantic colors must all exceed WCAG AAA 7:1");
+
+    // 4) Windows OS System High Contrast escalates modern_dark -> high_contrast_dark without overriding explicit high_contrast_light
+    Assert(AccessibilityThemeCatalog.GetPalette("modern_dark", systemHighContrast: true).ThemeId == "high_contrast_dark",
+        "OS High Contrast must auto-upgrade modern_dark to high_contrast_dark");
+    Assert(AccessibilityThemeCatalog.GetPalette("high_contrast_light", systemHighContrast: true).ThemeId == "high_contrast_light",
+        "Explicit high_contrast_light must be respected even when OS High Contrast is on");
+    return Task.CompletedTask;
+});
+
+// 78. Community Pack -> RAG Retrieval Pipeline + Corrupt/Malicious Archive Defense
+await RunTest("78. Installed .hudpack merges into TacticalRagIndex & rejects corrupt/disallowed archives", () =>
+{
+    var tmpRoot = Path.Combine(Path.GetTempPath(), $"hudmind-pack-rag-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpRoot);
+    try
+    {
+        var repo = new ConfigRepository(tmpRoot);
+        repo.EnsureDefaultProfilesSeeded();
+
+        var manifest = new CommunityPackManifest
+        {
+            PackId = "rl_kickoff_pro_2026",
+            Name = "RL Speedflip Kickoff Counter Pack",
+            GameId = "rocket_league",
+            PackKind = "knowledge_pack",
+            Version = "1.2.0",
+            Author = "GrandChampCoach",
+            Description = "Counter-kickoff tactics and diagonal delayed kickoff drills.",
+            TargetRankTier = "Champion - SSL",
+            HardwareRequirements = "0% GPU",
+            Tags = ["kickoff", "1v1", "speedflip"]
+        };
+        var packPath = Path.Combine(tmpRoot, "rl_kickoff_pro_2026.hudpack");
+        var (okExp, errExp, packSha) = CommunityPackCodec.ExportPack(
+            manifest,
+            new CommunityPackContents(
+                KnowledgeBaseMarkdown: "## Community Kickoff Protocol [tags: kickoff, 1v1, speedflip]\n- Counter aggressive speedflip kickoffs with a delayed nose-center block to win midfield possession.",
+                OnnxModelBytes: [0x08, 0x07, 0x12, 0x04, 0x4F, 0x4E, 0x4E, 0x58],
+                OnnxFileName: "boost_estimator.onnx"),
+            packPath);
+        Assert(okExp && !string.IsNullOrWhiteSpace(packSha), $"ExportPack with ONNX failed: {errExp}");
+
+        // Tampered SHA must fail verification
+        var badShaRes = CommunityPackCodec.InspectAndValidateFile(packPath, expectedArchiveSha256: new string('0', 64));
+        Assert(!badShaRes.IsValid, "InspectAndValidateFile must reject mismatched expectedArchiveSha256");
+
+        // Valid SHA succeeds and feeds TacticalRagIndex through LoadProfiles()
+        var validRes = CommunityPackCodec.InspectAndValidateFile(packPath, expectedArchiveSha256: packSha);
+        Assert(validRes.IsValid, $"InspectAndValidateFile failed: {validRes.ErrorMessage}");
+        var (okInst, errInst, installed) = CommunityPackCodec.InstallValidatedPack(validRes, repo);
+        Assert(okInst && installed is not null && installed.HasOnnxModel, $"InstallValidatedPack failed: {errInst}");
+
+        var profiles = repo.LoadProfiles();
+        var rl = profiles.First(p => p.Manifest.GameId == "rocket_league");
+        var compiled = GameKnowledgeCompiler.CompileForQuestion(rl, "How do I counter aggressive speedflip kickoffs in 1v1?", maxChars: 900);
+        Assert(compiled.Contains("delayed nose-center block", StringComparison.OrdinalIgnoreCase),
+            $"Installed community pack must surface inside TacticalRag retrieval (compiled={compiled})");
+
+        // Uninstall cleans directory and removes tip from RAG
+        Assert(CommunityPackCodec.UninstallPack("rocket_league", "rl_kickoff_pro_2026", repo), "UninstallPack must return true");
+        var rlAfter = repo.LoadProfiles().First(p => p.Manifest.GameId == "rocket_league");
+        Assert(!rlAfter.KnowledgeGuide.Contains("delayed nose-center block", StringComparison.OrdinalIgnoreCase),
+            "Uninstalled community pack must no longer appear in loaded KnowledgeGuide");
+
+        // Corrupt / non-zip file must fail cleanly without unhandled exception
+        var corruptPath = Path.Combine(tmpRoot, "corrupt.hudpack");
+        File.WriteAllText(corruptPath, "NOT A ZIP ARCHIVE");
+        var corruptRes = CommunityPackCodec.InspectAndValidateFile(corruptPath);
+        Assert(!corruptRes.IsValid, "Corrupt .hudpack must be rejected cleanly");
+
+        // Malicious script entry (.ps1 / .dll) inside zip must be rejected
+        var evilPath = Path.Combine(tmpRoot, "evil_script.hudpack");
+        using (var zip = ZipFile.Open(evilPath, ZipArchiveMode.Create))
+        {
+            var e1 = zip.CreateEntry("manifest.json");
+            using (var w = new StreamWriter(e1.Open())) w.Write(JsonSerializer.Serialize(manifest));
+            var e2 = zip.CreateEntry("payload.ps1");
+            using (var w = new StreamWriter(e2.Open())) w.Write("Write-Host 'pwn'");
+        }
+        var evilRes = CommunityPackCodec.InspectAndValidateFile(evilPath);
+        Assert(!evilRes.IsValid, "Executable .ps1 entry inside .hudpack must be rejected under ISO/IEC 27034");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpRoot, recursive: true); } catch { }
+    }
+    return Task.CompletedTask;
+});
+
+// 79. GameModuleRegistry 4-Module Routing + MatchAnalyticsStore 200-Match Cap + HybridVectorMemory Empty/Filter Edge Cases
+await RunTest("79. GameModuleRegistry routes RL/CS2/AoE2/Universal & MatchAnalyticsStore enforces 200-match cap", async () =>
+{
+    var reg = GameModuleRegistry.CreateDefault();
+    Assert(reg.CreateForGame("rocket_league") is RocketLeagueCoachingModule, "Expected RL module");
+    Assert(reg.CreateForGame("cs2") is Cs2CoachingModule, "Expected CS2 module");
+    Assert(reg.CreateForGame("aoe2_de") is Aoe2CoachingModule, "Expected AoE2 module");
+    Assert(reg.CreateForGame("valorant") is UniversalCoachingModule && reg.CreateForGame("elden_ring") is UniversalCoachingModule,
+        "Unlisted games must route seamlessly to UniversalCoachingModule");
+
+    var tmpDir = Path.Combine(Path.GetTempPath(), $"hudmind-cap-test-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpDir);
+    try
+    {
+        var analyticsPath = Path.Combine(tmpDir, "analytics.json");
+        var store = new MatchAnalyticsStore(analyticsPath);
+        for (int i = 0; i < 215; i++)
+        {
+            store.RecordMatch(new MatchAnalyticsRecord
+            {
+                MatchId = $"m_{i:D3}",
+                GameId = "cs2",
+                MapOrMode = "de_mirage",
+                Metrics = new Dictionary<string, double> { ["eco_errors"] = i >= 210 ? 0.5 : 3.0 }
+            });
+        }
+        var reloaded = new MatchAnalyticsStore(analyticsPath);
+        var cs2Matches = reloaded.GetMatches("cs2");
+        Assert(cs2Matches.Count <= 200 && cs2Matches[^1].MatchId == "m_214",
+            $"MatchAnalyticsStore must cap retention at <=200 keeping newest records (count={cs2Matches.Count})");
+        var dash = reloaded.FormatForDashboardUi("cs2", isEn: true);
+        Assert(dash.Contains("eco_errors", StringComparison.OrdinalIgnoreCase) || dash.Contains("Matches", StringComparison.OrdinalIgnoreCase),
+            $"Dashboard trend formatting must render cleanly: {dash}");
+
+        var vecPath = Path.Combine(tmpDir, "vec.json");
+        var vMem = new HybridVectorMemory(vecPath);
+        var nullEmbedder = new StubVectorEmbedder(_ => []);
+        await vMem.UpsertDocumentAsync("doc_bm25", "aoe2_de", "note", "Dark Age Boar", "Lure second boar at 9 villagers before Loom", ["boar", "dark_age"], nullEmbedder);
+        var lexicalHits = await vMem.SearchHybridAsync("aoe2_de", "second boar lure villagers", nullEmbedder, topK: 3);
+        Assert(lexicalHits.Count == 1 && lexicalHits[0].Document.Id == "doc_bm25",
+            "HybridVectorMemory must gracefully fall back to BM25 lexical matching when embeddings are unavailable");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpDir, recursive: true); } catch { }
+    }
+});
+
+// 80. OverlayWidgetRegistry Multi-Source Isolation + Full v1.9.0 UserConfig Round-Trip
+await RunTest("80. OverlayWidgetRegistry isolates user/runtime sources & UserConfig v1.9.0 round-trips cleanly", () =>
+{
+    var registry = new OverlayWidgetRegistry();
+    registry.SetUserWidgets([
+        new OverlayHudWidget { Id = "u1", Title = "Reminder", Body = "Check minimap", Kind = OverlayWidgetKind.PinnedText, Enabled = true, Order = 0 },
+        new OverlayHudWidget { Id = "u2", Title = "Hidden", Body = "Off", Kind = OverlayWidgetKind.PinnedText, Enabled = false, Order = 1 }
+    ]);
+    registry.ReplaceRuntimeWidgetsBySource("rl_telemetry", [
+        new OverlayHudWidget { Id = "rl_boost", Title = "BOOST", ValueText = "68%", Kind = OverlayWidgetKind.MetricBadge, Enabled = true }
+    ]);
+    registry.ReplaceRuntimeWidgetsBySource("cs2_c4", [
+        new OverlayHudWidget { Id = "c4_timer", Title = "C4", ValueText = "24s", Kind = OverlayWidgetKind.StatusStrip, Enabled = true }
+    ]);
+
+    var snap1 = registry.Snapshot();
+    Assert(snap1.Count == 3 && snap1.Any(w => w.Id == "u1") && snap1.Any(w => w.Id == "rl_boost") && snap1.Any(w => w.Id == "c4_timer"),
+        $"Expected 3 visible widgets across user+rl+cs2 sources, got {snap1.Count}");
+
+    // Clearing rl_telemetry must NOT affect user or cs2_c4 widgets
+    registry.ReplaceRuntimeWidgetsBySource("rl_telemetry", []);
+    var snap2 = registry.Snapshot();
+    Assert(snap2.Count == 2 && snap2.Any(w => w.Id == "u1") && snap2.Any(w => w.Id == "c4_timer") && !snap2.Any(w => w.Id == "rl_boost"),
+        "Clearing one runtime widget source must keep other sources intact");
+
+    var tmpRoot = Path.Combine(Path.GetTempPath(), $"hudmind-cfg-v190-{Guid.NewGuid():N}");
+    try
+    {
+        var repo = new ConfigRepository(tmpRoot);
+        var cfg = new UserConfig
+        {
+            EnableGpuAcceleration = true,
+            EnableLocalHudVision = true,
+            OverlayExcludeFromCapture = true,
+            ShowPinnedHudWidgets = true,
+            PreferredAoe2BuildOrder = "scouts_20pop",
+            ExternalToolsDirectory = @"C:\Tools\HUDMind",
+            UiThemeMode = "high_contrast_dark",
+            UiFontScale = 1.30,
+            SimpleUiMode = false,
+            SpeakUiAnnouncements = true,
+            OverlayWidgets = [new OverlayHudWidget { Id = "pin1", Title = "Focus", Body = "Back post", Enabled = true }]
+        };
+        repo.SaveUserConfig(cfg);
+        var loaded = repo.LoadUserConfig();
+        Assert(loaded.EnableGpuAcceleration &&
+               loaded.EnableLocalHudVision &&
+               loaded.OverlayExcludeFromCapture &&
+               loaded.ShowPinnedHudWidgets &&
+               loaded.PreferredAoe2BuildOrder == "scouts_20pop" &&
+               loaded.UiThemeMode == "high_contrast_dark" &&
+               Math.Abs(loaded.UiFontScale - 1.30) < 0.001 &&
+               !loaded.SimpleUiMode &&
+               loaded.SpeakUiAnnouncements &&
+               loaded.OverlayWidgets.Count == 1,
+            "Full v1.9.0 UserConfig round-trip persistence mismatch");
     }
     finally
     {

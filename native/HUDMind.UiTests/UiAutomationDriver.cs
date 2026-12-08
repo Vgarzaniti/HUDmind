@@ -173,6 +173,96 @@ internal static class UiAutomationDriver
             $"Timed out waiting for AutomationId='{automationId}' inside '{SafeName(root)}'.");
     }
 
+    public static void WaitForElementAbsent(
+        AutomationElement root,
+        string automationId,
+        int timeoutMs = 4000)
+    {
+        var sw = Stopwatch.StartNew();
+        var cond = new PropertyCondition(AutomationElement.AutomationIdProperty, automationId);
+        while (sw.ElapsedMilliseconds < timeoutMs)
+        {
+            try
+            {
+                var el = root.FindFirst(TreeScope.Descendants, cond);
+                if (el is null || el.Current.IsOffscreen)
+                    return;
+            }
+            catch
+            {
+                return;
+            }
+            Thread.Sleep(60);
+        }
+
+        throw new TimeoutException(
+            $"Expected AutomationId='{automationId}' to be absent/collapsed inside '{SafeName(root)}', but it remained visible.");
+    }
+
+    public static void ToggleCheckBox(AutomationElement checkBox, bool desiredChecked)
+    {
+        ScrollIntoViewIfSupported(checkBox);
+        if (!checkBox.TryGetCurrentPattern(TogglePattern.Pattern, out var tpObj) ||
+            tpObj is not TogglePattern tp)
+        {
+            throw new InvalidOperationException($"CheckBox '{SafeName(checkBox)}' does not support TogglePattern.");
+        }
+
+        var desired = desiredChecked ? ToggleState.On : ToggleState.Off;
+        if (tp.Current.ToggleState != desired)
+        {
+            tp.Toggle();
+            Thread.Sleep(120);
+        }
+
+        AssertTrue(tp.Current.ToggleState == desired,
+            $"CheckBox '{SafeName(checkBox)}' expected state {desired}, got {tp.Current.ToggleState}");
+    }
+
+    public static AutomationElement WaitForListItemMatching(
+        AutomationElement listBox,
+        string textSubstring,
+        bool selectItem = false,
+        int timeoutMs = 6000)
+    {
+        ScrollIntoViewIfSupported(listBox);
+        var sw = Stopwatch.StartNew();
+        var itemCond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem);
+        while (sw.ElapsedMilliseconds < timeoutMs)
+        {
+            try
+            {
+                var items = listBox.FindAll(TreeScope.Descendants, itemCond);
+                foreach (AutomationElement item in items)
+                {
+                    string combined = item.Current.Name ?? string.Empty;
+                    var textChildren = item.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
+                    foreach (AutomationElement tc in textChildren)
+                        combined += " " + (tc.Current.Name ?? string.Empty);
+
+                    if (combined.Contains(textSubstring, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (selectItem &&
+                            item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selObj) &&
+                            selObj is SelectionItemPattern sel)
+                        {
+                            sel.Select();
+                            Thread.Sleep(120);
+                        }
+                        return item;
+                    }
+                }
+            }
+            catch
+            {
+                // Transient UI tree refresh
+            }
+            Thread.Sleep(75);
+        }
+
+        throw new TimeoutException($"Timed out waiting for ListItem matching '{textSubstring}' inside '{SafeName(listBox)}'.");
+    }
+
     public static string WaitForNonEmptyText(
         AutomationElement textElement,
         Func<string, bool> predicate,
@@ -276,6 +366,7 @@ internal static class UiAutomationDriver
         string textSubstring,
         int timeoutMs = 6000)
     {
+        ScrollIntoViewIfSupported(comboBox);
         if (!comboBox.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var expObj) ||
             expObj is not ExpandCollapsePattern exp)
         {

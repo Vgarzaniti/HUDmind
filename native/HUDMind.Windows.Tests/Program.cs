@@ -1007,6 +1007,124 @@ await RunTest("W24. LocalHudVisionAnalyzer pixel boost gauge, ExternalReplaySide
     }
 });
 
+// W25. LocalHudVisionAnalyzer multi-resolution (1080p/1440p) 0%/50%/100% boost gauge accuracy + dark screen guard + Named Pipe burst
+await RunTest("W25. LocalHudVisionAnalyzer multi-res 0%/50%/100% boost accuracy & SingleInstancePipeServer burst", async () =>
+{
+    var vision = new LocalHudVisionAnalyzer();
+
+    static int ParseBoostPct(string reading) => int.Parse(reading.Split("Resource=")[1].Split('%')[0]);
+
+    static Bitmap BuildSyntheticRlFrame(int width, int height, int filledSegments)
+    {
+        var bmp = new Bitmap(width, height, PixelFormat.Format24bppRgb);
+        using var g = Graphics.FromImage(bmp);
+        g.Clear(Color.FromArgb(38, 78, 48));
+        double cx = width * 0.892;
+        double cy = height * 0.840;
+        double r = height * 0.072;
+        float dot = Math.Max(8f, height * 0.014f);
+        for (int i = 0; i < 36; i++)
+        {
+            double rad = (140.0 + 260.0 * i / 35.0) * (Math.PI / 180.0);
+            float px = (float)(cx + Math.Cos(rad) * r);
+            float py = (float)(cy + Math.Sin(rad) * r);
+            using var brush = new SolidBrush(i < filledSegments ? Color.FromArgb(255, 165, 20) : Color.FromArgb(22, 22, 26));
+            g.FillEllipse(brush, px - dot / 2f, py - dot / 2f, dot, dot);
+        }
+        return bmp;
+    }
+
+    // 1080p full 100% boost
+    using (var full1080 = BuildSyntheticRlFrame(1920, 1080, 36))
+    {
+        var r = vision.AnalyzeBitmap("rocket_league", full1080);
+        Assert(!string.IsNullOrEmpty(r) && ParseBoostPct(r) >= 92, $"Expected >=92% on 1080p full boost, got '{r}'");
+    }
+
+    // 1440p half 50% boost
+    using (var half1440 = BuildSyntheticRlFrame(2560, 1440, 18))
+    {
+        var r = vision.AnalyzeBitmap("rocket_league", half1440);
+        int pct = string.IsNullOrEmpty(r) ? -1 : ParseBoostPct(r);
+        Assert(pct is >= 40 and <= 62, $"Expected ~50% on 1440p half boost, got '{r}'");
+    }
+
+    // Pure black loading screen must produce empty reading (zero false positives)
+    using (var black1080 = new Bitmap(1920, 1080, PixelFormat.Format24bppRgb))
+    {
+        using var g = Graphics.FromImage(black1080);
+        g.Clear(Color.Black);
+        Assert(string.IsNullOrEmpty(vision.AnalyzeBitmap("rocket_league", black1080)),
+            "Black loading screen must not emit false boost telemetry");
+    }
+
+    // Sequential 3-command burst on SingleInstancePipeServer
+    string pipeName = $"hudmind_w25_burst_{Guid.NewGuid():N}";
+    var received = new List<string>();
+    var allDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var server = new SingleInstancePipeServer(pipeName, cmd =>
+    {
+        lock (received)
+        {
+            received.Add(cmd);
+            if (received.Count >= 3)
+                allDone.TrySetResult();
+        }
+    });
+
+    Assert(SingleInstancePipeServer.TrySignalExistingInstance(pipeName, "SHOW", 1500), "Burst cmd 1 failed");
+    Assert(SingleInstancePipeServer.TrySignalExistingInstance(pipeName, @"IMPORT:C:\Temp\a.hudmind", 1500), "Burst cmd 2 failed");
+    Assert(SingleInstancePipeServer.TrySignalExistingInstance(pipeName, "SHOW", 1500), "Burst cmd 3 failed");
+    var completed = await Task.WhenAny(allDone.Task, Task.Delay(3000));
+    Assert(completed == allDone.Task && received.Count == 3 && received[1].EndsWith("a.hudmind", StringComparison.Ordinal),
+        $"Expected 3 sequential IPC messages, got {received.Count}");
+});
+
+// W26. ExternalReplaySidecarRunner CWE-78 injection defense & Windows DPAPI + .hudpack workspace isolation
+await RunTest("W26. ExternalReplaySidecarRunner injection guards & Windows DPAPI + .hudpack workspace isolation", async () =>
+{
+    var tmpRoot = Path.Combine(Path.GetTempPath(), $"hudmind_w26_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpRoot);
+    try
+    {
+        // Reject shell injection & traversal paths cleanly
+        Assert(!ExternalReplaySidecarRunner.IsSafeLocalReplayFile(@"\\attacker\share\evil.replay"), "UNC replay must fail");
+        Assert(!ExternalReplaySidecarRunner.IsSafeLocalReplayFile(@"C:\temp\not_a_replay.exe"), "Exe extension must fail");
+        Assert(!ExternalReplaySidecarRunner.IsSafeLocalDirectory(Path.Combine(tmpRoot, "missing_folder_xyz")), "Missing directory must fail");
+
+        var runner = new ExternalReplaySidecarRunner(tmpRoot);
+        var noToolMetrics = await runner.TryAnalyzeReplayAsync("cs2", Path.Combine(tmpRoot, "match & calc.dem"));
+        Assert(noToolMetrics is null, "Missing sidecar / nonexistent replay must return null safely");
+
+        // DPAPI workspace + installed .hudpack stay cleanly isolated with zero plaintext key leakage
+        var dpapi = new Win32DpapiSecretProtector();
+        var repo = new ConfigRepository(tmpRoot, secretProtector: dpapi);
+        repo.EnsureDefaultProfilesSeeded();
+        repo.SaveAccounts([new ProviderAccount { Label = "W26Key", Provider = "opencode", ApiKey = "oc_live_supersecret_w26_999", Enabled = true }]);
+
+        var packPath = Path.Combine(tmpRoot, "w26_pack.hudpack");
+        var (okExp, _, sha) = HUDMind.Core.Community.CommunityPackCodec.ExportPack(
+            new CommunityPackManifest { PackId = "w26_cs2_tips", Name = "W26 CS2 Tips", GameId = "cs2", Version = "1.0.0", Author = "WinTest" },
+            new HUDMind.Core.Community.CommunityPackContents(KnowledgeBaseMarkdown: "## W26 Tip [tags: combat]\n- Hold off-angles after bomb plant."),
+            packPath);
+        Assert(okExp, "W26 pack export failed");
+
+        var validated = HUDMind.Core.Community.CommunityPackCodec.InspectAndValidateFile(packPath, sha);
+        Assert(validated.IsValid, $"W26 pack validation failed: {validated.ErrorMessage}");
+        var (okInst, _, _) = HUDMind.Core.Community.CommunityPackCodec.InstallValidatedPack(validated, repo);
+        Assert(okInst, "W26 pack install failed");
+
+        var rawAccounts = File.ReadAllText(repo.AccountsPath, Encoding.UTF8);
+        Assert(!rawAccounts.Contains("oc_live_supersecret_w26_999", StringComparison.Ordinal) &&
+               repo.LoadProfiles().First(p => p.Manifest.GameId == "cs2").KnowledgeGuide.Contains("Hold off-angles", StringComparison.Ordinal),
+            "DPAPI accounts must remain sealed while .hudpack knowledge loads cleanly on Windows");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpRoot, recursive: true); } catch { }
+    }
+});
+
 Console.WriteLine($"\nWINDOWS SUITE RESULT: {passed} passed, {failed} failed.");
 Environment.Exit(failed > 0 ? 1 : 0);
 

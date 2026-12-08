@@ -28,6 +28,7 @@ public static class CommunityHubDialog
         public bool IsInstalled { get; set; }
         public string DisplayLine =>
             $"{(Entry.Verified ? "✓ " : "")}{(IsInstalled ? "[INSTALADO] " : "")}{Entry.Name} v{Entry.Version}  ·  {Entry.GameId}  ·  👍 {Entry.LikesCount}  👎 {Entry.DislikesCount}";
+        public override string ToString() => DisplayLine;
     }
 
     public static void ShowDialog(
@@ -47,8 +48,8 @@ public static class CommunityHubDialog
             MinHeight = 500,
             WindowStartupLocation = owner is not null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
             Owner = owner,
-            Background = FrozenBrush("#07101B"),
-            Foreground = FrozenBrush("#E2E8F0"),
+            Background = ThemeBrush("BgRoot", "#080E17"),
+            Foreground = ThemeBrush("FgText", "#F8FAFC"),
             ResizeMode = ResizeMode.CanResize
         };
         AutomationProperties.SetAutomationId(win, "HUDMindCommunityHubDialog");
@@ -65,11 +66,12 @@ public static class CommunityHubDialog
         {
             Text = isEn ? "Game:" : "Juego:",
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = FrozenBrush("#94A3B8"),
+            Foreground = ThemeBrush("FgMuted", "#B2C5D8"),
             Margin = new Thickness(0, 0, 6, 0)
         });
 
         var cmbFilter = new System.Windows.Controls.ComboBox { Width = 175, Margin = new Thickness(0, 0, 8, 0) };
+        AutomationProperties.SetAutomationId(cmbFilter, "CmbCommunityHubGameFilter");
         cmbFilter.Items.Add(new ComboBoxItem { Content = isEn ? "All Games" : "Todos los juegos", Tag = "all" });
         foreach (var p in profiles.OrderBy(p => p.Manifest.DisplayName, StringComparer.OrdinalIgnoreCase))
             cmbFilter.Items.Add(new ComboBoxItem { Content = p.Manifest.DisplayName, Tag = p.Manifest.GameId });
@@ -77,12 +79,15 @@ public static class CommunityHubDialog
         leftFilters.Children.Add(cmbFilter);
 
         var btnRefresh = MakeButton(isEn ? "🔄 Refresh Hub" : "🔄 Actualizar Hub", "#1E3A5F");
+        AutomationProperties.SetAutomationId(btnRefresh, "BtnCommunityHubRefresh");
         leftFilters.Children.Add(btnRefresh);
 
         var rightTools = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
         DockPanel.SetDock(rightTools, Dock.Right);
         var btnImportLocal = MakeButton(isEn ? "📦 Import .hudpack" : "📦 Importar .hudpack", "#1E3A5F");
+        AutomationProperties.SetAutomationId(btnImportLocal, "BtnCommunityHubImport");
         var btnExportShare = MakeButton(isEn ? "🚀 Export & Publish Pack" : "🚀 Exportar y Subir Pack", "#0F766E");
+        AutomationProperties.SetAutomationId(btnExportShare, "BtnCommunityHubExport");
         btnImportLocal.Margin = new Thickness(0, 0, 8, 0);
         rightTools.Children.Add(btnImportLocal);
         rightTools.Children.Add(btnExportShare);
@@ -100,9 +105,9 @@ public static class CommunityHubDialog
 
         var listBorder = new Border
         {
-            Background = FrozenBrush("#0B1626"),
-            BorderBrush = FrozenBrush("#1E3348"),
-            BorderThickness = new Thickness(1),
+            Background = ThemeBrush("BgCard", "#111C2B"),
+            BorderBrush = ThemeBrush("BorderDark", "#243B55"),
+            BorderThickness = new Thickness(1.2),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(8)
         };
@@ -110,18 +115,19 @@ public static class CommunityHubDialog
         {
             Background = System.Windows.Media.Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Foreground = FrozenBrush("#E2E8F0"),
+            Foreground = ThemeBrush("FgText", "#F8FAFC"),
             DisplayMemberPath = nameof(PackRowView.DisplayLine)
         };
+        AutomationProperties.SetAutomationId(lstPacks, "LstCommunityHubPacks");
         listBorder.Child = lstPacks;
         Grid.SetColumn(listBorder, 0);
         centerGrid.Children.Add(listBorder);
 
         var detailBorder = new Border
         {
-            Background = FrozenBrush("#0B1626"),
-            BorderBrush = FrozenBrush("#1E3348"),
-            BorderThickness = new Thickness(1),
+            Background = ThemeBrush("BgCard", "#111C2B"),
+            BorderBrush = ThemeBrush("BorderDark", "#243B55"),
+            BorderThickness = new Thickness(1.2),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12)
         };
@@ -135,9 +141,9 @@ public static class CommunityHubDialog
             TextWrapping = TextWrapping.Wrap,
             AcceptsReturn = true,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Background = FrozenBrush("#07101B"),
-            Foreground = FrozenBrush("#CBD5E1"),
-            BorderBrush = FrozenBrush("#1E3348"),
+            Background = ThemeBrush("BgWell", "#070C14"),
+            Foreground = ThemeBrush("FgText", "#F8FAFC"),
+            BorderBrush = ThemeBrush("BorderDark", "#243B55"),
             Padding = new Thickness(8),
             FontFamily = new System.Windows.Media.FontFamily("Consolas"),
             FontSize = 11.5,
@@ -145,13 +151,17 @@ public static class CommunityHubDialog
                 ? "Select a community pack or model to inspect its specifications, SHA-256 checksum, hardware requirements, and 👍/👎 community votes."
                 : "Selecciona un pack o modelo comunitario para ver sus especificaciones, hash SHA-256, requisitos de hardware y votos 👍/👎 de la comunidad."
         };
+        AutomationProperties.SetAutomationId(txtSpecs, "TxtCommunityHubSpecs");
         Grid.SetRow(txtSpecs, 0);
         detailGrid.Children.Add(txtSpecs);
 
         var actionPanel = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-        var btnInstall = MakeButton(isEn ? "⬇ Install Pack" : "⬇ Instalar Pack", "#0E7490");
+        var btnInstall = MakeButton(isEn ? "⬇ Install Pack" : "⬇ Instalar Pack", "#0369A1");
+        AutomationProperties.SetAutomationId(btnInstall, "BtnCommunityHubInstall");
         var btnUninstall = MakeButton(isEn ? "🗑 Uninstall" : "🗑 Desinstalar", "#7F1D1D");
+        AutomationProperties.SetAutomationId(btnUninstall, "BtnCommunityHubUninstall");
         var btnVote = MakeButton(isEn ? "👍 / 👎 Vote & Specs on GitHub" : "👍 / 👎 Votar y Opinar en GitHub", "#334155");
+        AutomationProperties.SetAutomationId(btnVote, "BtnCommunityHubVote");
         btnInstall.Margin = new Thickness(0, 0, 8, 6);
         btnUninstall.Margin = new Thickness(0, 0, 8, 6);
         btnVote.Margin = new Thickness(0, 0, 0, 6);
@@ -173,6 +183,7 @@ public static class CommunityHubDialog
         // Footer status + close
         var footer = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
         var btnClose = MakeButton(isEn ? "Close" : "Cerrar", "#1E293B");
+        AutomationProperties.SetAutomationId(btnClose, "BtnCommunityHubClose");
         DockPanel.SetDock(btnClose, Dock.Right);
         btnClose.Click += (_, _) => win.Close();
         var lblStatus = new TextBlock
@@ -180,11 +191,12 @@ public static class CommunityHubDialog
             Text = isEn
                 ? "🛡 Zero executable code policy: only verified declarative .json/.md/.onnx assets allowed (ISO/IEC 27034)."
                 : "🛡 Política cero código ejecutable: solo assets declarativos .json/.md/.onnx verificados por SHA-256 (ISO/IEC 27034).",
-            Foreground = FrozenBrush("#64748B"),
+            Foreground = ThemeBrush("FgMuted", "#B2C5D8"),
             FontSize = 11,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        AutomationProperties.SetAutomationId(lblStatus, "LblCommunityHubStatus");
         footer.Children.Add(btnClose);
         footer.Children.Add(lblStatus);
         Grid.SetRow(footer, 2);
@@ -430,7 +442,8 @@ public static class CommunityHubDialog
             catch { }
         };
 
-        if (!string.IsNullOrWhiteSpace(initialGameId))
+        if (!string.IsNullOrWhiteSpace(initialGameId) &&
+            !string.Equals(initialGameId, "universal", StringComparison.OrdinalIgnoreCase))
         {
             for (int i = 0; i < cmbFilter.Items.Count; i++)
             {
@@ -526,6 +539,10 @@ public static class CommunityHubDialog
             FontSize = 11.5,
             Cursor = System.Windows.Input.Cursors.Hand
         };
+
+    private static System.Windows.Media.Brush ThemeBrush(string resourceKey, string fallbackHex) =>
+        System.Windows.Application.Current?.TryFindResource(resourceKey) as System.Windows.Media.Brush
+        ?? FrozenBrush(fallbackHex);
 
     private static SolidColorBrush FrozenBrush(string hex)
     {

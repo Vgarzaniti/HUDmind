@@ -21,12 +21,12 @@
         <SolidColorBrush x:Key="FgText" Color="#F8FAFC" />
         <SolidColorBrush x:Key="FgMuted" Color="#B2C5D8" />
         <SolidColorBrush x:Key="AccentBlue" Color="#38BDF8" />
-        <SolidColorBrush x:Key="AccentBlueDeep" Color="#0284C7" />
-        <SolidColorBrush x:Key="AccentGreen" Color="#10B981" />
-        <SolidColorBrush x:Key="AccentAmber" Color="#F59E0B" />
+        <SolidColorBrush x:Key="AccentBlueDeep" Color="#0369A1" />
+        <SolidColorBrush x:Key="AccentGreen" Color="#34D399" />
+        <SolidColorBrush x:Key="AccentAmber" Color="#FBBF24" />
         <SolidColorBrush x:Key="AccentRed" Color="#F87171" />
         <SolidColorBrush x:Key="NavActiveFg" Color="#F0F9FF" />
-        <SolidColorBrush x:Key="PrimaryBtnBg" Color="#0284C7" />
+        <SolidColorBrush x:Key="PrimaryBtnBg" Color="#0369A1" />
         <SolidColorBrush x:Key="PrimaryBtnFg" Color="#FFFFFF" />
 
         <LinearGradientBrush x:Key="NavActiveBg" StartPoint="0,0.5" EndPoint="1,0.5">

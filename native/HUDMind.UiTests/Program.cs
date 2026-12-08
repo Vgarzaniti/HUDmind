@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Automation;
+using HUDMind.Core.Community;
 using HUDMind.Core.Config;
 using HUDMind.Core.Models;
 using HUDMind.Core.Security;
@@ -188,7 +189,166 @@ internal static class Program
                     $"Expected visible Settings-triggered OverlayWindow, got {bounds}");
             });
 
-            RunStep("E6. Two-process single-instance Named Pipe IMPORT:<.hudmind> -> AES-256-GCM decrypt dialog", () =>
+            RunStep("E6. Toggle Simple View <-> Advanced View on Observer & verify progressive disclosure + screen-reader live region", () =>
+            {
+                UiAutomationDriver.SelectRadioOrTab(UiAutomationDriver.WaitForElement(mainWin, "NavCoach"));
+                var btnSimple = UiAutomationDriver.WaitForElement(mainWin, "BtnToggleSimpleMode");
+                var liveRegion = UiAutomationDriver.WaitForElement(mainWin, "ScreenReaderLiveRegion", requireEnabled: false);
+
+                // Default starts in Simple View -> advanced power-user selectors hidden
+                UiAutomationDriver.WaitForNonEmptyText(btnSimple, t => t.Contains("Vista Simple", StringComparison.OrdinalIgnoreCase), "Initial Simple View label");
+                UiAutomationDriver.WaitForElementAbsent(mainWin, "CmbQuickPacing");
+
+                // Switch to Advanced View -> CmbQuickPacing appears & ScreenReaderLiveRegion announces the change
+                UiAutomationDriver.Invoke(btnSimple);
+                UiAutomationDriver.WaitForNonEmptyText(btnSimple, t => t.Contains("Vista Avanzada", StringComparison.OrdinalIgnoreCase), "Advanced View label");
+                _ = UiAutomationDriver.WaitForElement(mainWin, "CmbQuickPacing");
+                UiAutomationDriver.WaitForNonEmptyText(liveRegion, t => t.Contains("Vista Avanzada", StringComparison.OrdinalIgnoreCase), "LiveRegion Advanced announcement");
+
+                // Switch back to Simple View -> CmbQuickPacing collapses cleanly
+                UiAutomationDriver.Invoke(btnSimple);
+                UiAutomationDriver.WaitForNonEmptyText(btnSimple, t => t.Contains("Vista Simple", StringComparison.OrdinalIgnoreCase), "Restored Simple View label");
+                UiAutomationDriver.WaitForElementAbsent(mainWin, "CmbQuickPacing");
+            });
+
+            RunStep("E7. Live WCAG 2.1 AA/AAA Contrast Cycling, UI Zoom 115% -> 100%, Spoken UI toggle & disk persistence", () =>
+            {
+                var btnContrast = UiAutomationDriver.WaitForElement(mainWin, "BtnQuickContrast");
+                var liveRegion = UiAutomationDriver.WaitForElement(mainWin, "ScreenReaderLiveRegion", requireEnabled: false);
+
+                // Cycle 1: Modern Dark -> High Contrast Dark (AAA)
+                UiAutomationDriver.Invoke(btnContrast);
+                UiAutomationDriver.WaitForNonEmptyText(liveRegion, t => t.Contains("Alto Contraste Oscuro", StringComparison.OrdinalIgnoreCase), "HC Dark live announcement");
+                UiAutomationDriver.WaitForNonEmptyText(btnContrast, t => t.Contains("Alto Contraste Oscuro", StringComparison.OrdinalIgnoreCase), "HC Dark accessible name");
+
+                // Cycle 2: High Contrast Dark -> High Contrast Light (AAA)
+                UiAutomationDriver.Invoke(btnContrast);
+                UiAutomationDriver.WaitForNonEmptyText(liveRegion, t => t.Contains("Alto Contraste Claro", StringComparison.OrdinalIgnoreCase), "HC Light live announcement");
+
+                // Cycle 3: High Contrast Light -> Modern Dark (AA)
+                UiAutomationDriver.Invoke(btnContrast);
+                UiAutomationDriver.WaitForNonEmptyText(liveRegion, t => t.Contains("Oscuro Moderno", StringComparison.OrdinalIgnoreCase), "Modern Dark live announcement");
+
+                // Settings Accessibility card: select HC Dark + 115% UI zoom + toggle ChkSpeakUiAnnouncements
+                UiAutomationDriver.SelectRadioOrTab(UiAutomationDriver.WaitForElement(mainWin, "NavSettings"));
+                var cmbTheme = UiAutomationDriver.WaitForElement(mainWin, "CmbUiTheme");
+                UiAutomationDriver.SelectComboBoxItemContains(mainWin, pid, cmbTheme, "Alto Contraste Oscuro");
+
+                var cmbZoom = UiAutomationDriver.WaitForElement(mainWin, "CmbUiFontScale");
+                UiAutomationDriver.SelectComboBoxItemContains(mainWin, pid, cmbZoom, "115%");
+                UiAutomationDriver.WaitForNonEmptyText(liveRegion, t => t.Contains("115%", StringComparison.OrdinalIgnoreCase), "115% zoom live announcement");
+
+                var chkSpeak = UiAutomationDriver.WaitForElement(mainWin, "ChkSpeakUiAnnouncements");
+                UiAutomationDriver.ToggleCheckBox(chkSpeak, desiredChecked: true);
+                UiAutomationDriver.ToggleCheckBox(chkSpeak, desiredChecked: false);
+
+                // Verify active profile persisted accessibility settings immediately on disk
+                var store = new UserProfileStore(tempRoot);
+                var idx = store.LoadOrInitialize();
+                var activeRepo = new ConfigRepository(store.ResolveWorkspaceRoot(idx.ActiveProfileId), secretProtector: new Win32DpapiSecretProtector());
+                var savedCfg = activeRepo.LoadUserConfig();
+                UiAutomationDriver.AssertTrue(
+                    savedCfg.UiThemeMode == "high_contrast_dark" && Math.Abs(savedCfg.UiFontScale - 1.15) < 0.01 && savedCfg.SimpleUiMode,
+                    $"Expected persisted accessibility prefs (theme=high_contrast_dark, scale=1.15, simple=true), got ({savedCfg.UiThemeMode}, {savedCfg.UiFontScale}, {savedCfg.SimpleUiMode})");
+
+                // Restore 100% zoom & Modern Dark so subsequent controls stay comfortably within default viewport
+                UiAutomationDriver.SelectComboBoxItemContains(mainWin, pid, cmbZoom, "100%");
+                UiAutomationDriver.SelectComboBoxItemContains(mainWin, pid, cmbTheme, "Oscuro Moderno");
+            });
+
+            RunStep("E8. Modular HUD Widgets: Pin custom widget -> Overlay preview -> Remove widget & verify persistence", () =>
+            {
+                UiAutomationDriver.SelectRadioOrTab(UiAutomationDriver.WaitForElement(mainWin, "NavSettings"));
+                var txtTitle = UiAutomationDriver.WaitForElement(mainWin, "TxtWidgetTitle");
+                var txtBody = UiAutomationDriver.WaitForElement(mainWin, "TxtWidgetBody");
+                UiAutomationDriver.SetText(txtTitle, "E2E Boost Goal");
+                UiAutomationDriver.SetText(txtBody, "Rotate back post under 30 boost");
+                UiAutomationDriver.Invoke(UiAutomationDriver.WaitForElement(mainWin, "BtnAddOverlayWidget"));
+
+                var lstWidgets = UiAutomationDriver.WaitForElement(mainWin, "LstOverlayWidgets");
+                _ = UiAutomationDriver.WaitForListItemMatching(lstWidgets, "E2E Boost Goal", selectItem: true);
+
+                var store = new UserProfileStore(tempRoot);
+                var idx = store.LoadOrInitialize();
+                var activeRepo = new ConfigRepository(store.ResolveWorkspaceRoot(idx.ActiveProfileId), secretProtector: new Win32DpapiSecretProtector());
+                UiAutomationDriver.AssertTrue(
+                    activeRepo.LoadUserConfig().OverlayWidgets.Any(w => w.Title.Contains("E2E Boost Goal", StringComparison.Ordinal)),
+                    "Pinned HUD widget was not persisted to user_config.json");
+
+                // Preview overlay with pinned widget active
+                UiAutomationDriver.Invoke(UiAutomationDriver.WaitForElement(mainWin, "BtnPreviewOverlay"));
+                var overlayWin = UiAutomationDriver.WaitForWindow(pid, "HUDMindOverlayWindow", timeoutMs: 8000);
+                UiAutomationDriver.AssertTrue(!overlayWin.Current.BoundingRectangle.IsEmpty, "OverlayWindow failed to render with pinned HUD widget");
+
+                // Remove widget cleanly and confirm persistence
+                _ = UiAutomationDriver.WaitForListItemMatching(lstWidgets, "E2E Boost Goal", selectItem: true);
+                UiAutomationDriver.Invoke(UiAutomationDriver.WaitForElement(mainWin, "BtnDeleteOverlayWidget"));
+                Thread.Sleep(250);
+                UiAutomationDriver.AssertTrue(
+                    !activeRepo.LoadUserConfig().OverlayWidgets.Any(w => w.Title.Contains("E2E Boost Goal", StringComparison.Ordinal)),
+                    "Deleted HUD widget still present in user_config.json");
+            });
+
+            RunStep("E9. Community Pack Hub (.hudpack) modal: pre-installed pack discovery, SHA-256 specs & safe close", () =>
+            {
+                // Export & install a signed declarative .hudpack into the active profile before opening the Hub modal
+                var store = new UserProfileStore(tempRoot);
+                var idx = store.LoadOrInitialize();
+                var activeRepo = new ConfigRepository(store.ResolveWorkspaceRoot(idx.ActiveProfileId), secretProtector: new Win32DpapiSecretProtector());
+                var packFile = Path.Combine(tempRoot, "e2e_rl_community.hudpack");
+                var (okExp, errExp, packSha) = CommunityPackCodec.ExportPack(
+                    new CommunityPackManifest
+                    {
+                        PackId = "e2e_rl_community",
+                        Name = "E2E Rocket League Kickoff Pack",
+                        GameId = "rocket_league",
+                        Version = "1.0.0",
+                        Author = "E2EBot",
+                        Description = "Verified declarative kickoff pack for UI E2E.",
+                        HardwareRequirements = "0% GPU"
+                    },
+                    new CommunityPackContents(KnowledgeBaseMarkdown: "## E2E Kickoff\n- Stay goal-side on kickoff recovery."),
+                    packFile);
+                UiAutomationDriver.AssertTrue(okExp, $"Failed exporting E2E .hudpack: {errExp}");
+                var validatedPack = CommunityPackCodec.InspectAndValidateFile(packFile, packSha);
+                UiAutomationDriver.AssertTrue(validatedPack.IsValid, $"Failed validating E2E .hudpack: {validatedPack.ErrorMessage}");
+                var (okInst, errInst, _) = CommunityPackCodec.InstallValidatedPack(validatedPack, activeRepo);
+                UiAutomationDriver.AssertTrue(okInst, $"Failed installing E2E .hudpack: {errInst}");
+
+                UiAutomationDriver.SelectRadioOrTab(UiAutomationDriver.WaitForElement(mainWin, "NavGames"));
+                UiAutomationDriver.Invoke(UiAutomationDriver.WaitForElement(mainWin, "BtnOpenCommunityHub"));
+
+                var hubWin = UiAutomationDriver.WaitForWindow(pid, "HUDMindCommunityHubDialog", mainWin, timeoutMs: 12000);
+                var lstPacks = UiAutomationDriver.WaitForElement(hubWin, "LstCommunityHubPacks");
+                _ = UiAutomationDriver.WaitForListItemMatching(lstPacks, "E2E Rocket League Kickoff Pack", selectItem: true, timeoutMs: 10000);
+
+                var txtSpecs = UiAutomationDriver.WaitForElement(hubWin, "TxtCommunityHubSpecs");
+                UiAutomationDriver.WaitForNonEmptyText(
+                    txtSpecs,
+                    t => t.Contains("e2e_rl_community", StringComparison.OrdinalIgnoreCase) && t.Contains("0% GPU", StringComparison.OrdinalIgnoreCase),
+                    "Community Hub selected pack specs");
+
+                UiAutomationDriver.Invoke(UiAutomationDriver.WaitForElement(hubWin, "BtnCommunityHubClose"));
+                UiAutomationDriver.WaitUntilWindowGone(pid, "HUDMindCommunityHubDialog", mainWin);
+            });
+
+            RunStep("E10. Custom Game Rules persistence & History Dashboard refresh", () =>
+            {
+                UiAutomationDriver.SelectRadioOrTab(UiAutomationDriver.WaitForElement(mainWin, "NavGames"));
+                var txtRules = UiAutomationDriver.WaitForElement(mainWin, "TxtCustomRules");
+                UiAutomationDriver.SetText(txtRules, "- E2E Rule: Call out low boost rotations immediately.");
+                UiAutomationDriver.Invoke(UiAutomationDriver.WaitForElement(mainWin, "BtnSaveRules"));
+
+                var liveRegion = UiAutomationDriver.WaitForElement(mainWin, "ScreenReaderLiveRegion", requireEnabled: false);
+                UiAutomationDriver.WaitForNonEmptyText(liveRegion, t => !string.IsNullOrWhiteSpace(t), "Rules saved live announcement");
+
+                UiAutomationDriver.SelectRadioOrTab(UiAutomationDriver.WaitForElement(mainWin, "NavHistory"));
+                UiAutomationDriver.Invoke(UiAutomationDriver.WaitForElement(mainWin, "BtnRefreshHistory"));
+                var rollingDetails = UiAutomationDriver.WaitForElement(mainWin, "TxtHistoryRollingDetails", requireEnabled: false);
+                UiAutomationDriver.WaitForNonEmptyText(rollingDetails, t => t.Length > 10, "History rolling trend text");
+            });
+
+            RunStep("E11. Two-process single-instance Named Pipe IMPORT:<.hudmind> -> AES-256-GCM decrypt dialog", () =>
             {
                 var fixtureWorkspace = Path.Combine(tempRoot, "fixture-export-source");
                 Directory.CreateDirectory(Path.Combine(fixtureWorkspace, "config"));
@@ -240,7 +400,7 @@ internal static class Program
                     "Restored backup active profile display name");
             });
 
-            RunStep("E7. Graceful WindowPattern.Close() & on-disk persistence without crash logs", () =>
+            RunStep("E12. Graceful WindowPattern.Close() & full on-disk persistence without crash logs", () =>
             {
                 UiAutomationDriver.CloseWindow(mainWin);
                 UiAutomationDriver.AssertTrue(
