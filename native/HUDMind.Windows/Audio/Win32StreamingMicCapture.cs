@@ -114,57 +114,11 @@ public sealed class Win32StreamingMicCapture : IStreamingMicCapture
             if (_disposed) return false;
             if (_running) return true;
 
-            CleanupLocked();
-
             _lastOnChunk = onPcm16kChunk;
             _onError = onError;
-            _headIdx = 0;
 
-            var fmt = new WAVEFORMATEX
-            {
-                wFormatTag = 1,
-                nChannels = 1,
-                nSamplesPerSec = 16000,
-                wBitsPerSample = 16,
-                nBlockAlign = 2,
-                nAvgBytesPerSec = 32000,
-                cbSize = 0
-            };
-
-            int devId = Win32AudioDevices.ResolveInputDeviceId(_targetDeviceName);
-            int openRes = waveInOpen(out _hWaveIn, devId, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
-            if ((openRes != 0 || _hWaveIn == IntPtr.Zero) && devId != Win32AudioDevices.WaveMapper)
-                openRes = waveInOpen(out _hWaveIn, Win32AudioDevices.WaveMapper, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
-
-            if (openRes != 0 || _hWaveIn == IntPtr.Zero)
-            {
-                _hWaveIn = IntPtr.Zero;
-                errorMessage = "No se detectó micrófono disponible (continuando solo con visión + voz del coach).";
+            if (!TryOpenHardwareLocked(out errorMessage))
                 return false;
-            }
-
-            uint hdrSize = (uint)Marshal.SizeOf<WAVEHDR>();
-            for (int i = 0; i < NumBuffers; i++)
-            {
-                _dataPtrs[i] = Marshal.AllocHGlobal(ChunkBytes);
-                var hdr = new WAVEHDR { lpData = _dataPtrs[i], dwBufferLength = ChunkBytes };
-                _hdrPtrs[i] = Marshal.AllocHGlobal((int)hdrSize);
-                Marshal.StructureToPtr(hdr, _hdrPtrs[i], false);
-                if (waveInPrepareHeader(_hWaveIn, _hdrPtrs[i], hdrSize) != 0 ||
-                    waveInAddBuffer(_hWaveIn, _hdrPtrs[i], hdrSize) != 0)
-                {
-                    CleanupLocked();
-                    errorMessage = "No se pudo preparar buffer de captura de micrófono.";
-                    return false;
-                }
-            }
-
-            if (waveInStart(_hWaveIn) != 0)
-            {
-                CleanupLocked();
-                errorMessage = "No se pudo iniciar captura de micrófono.";
-                return false;
-            }
 
             myGen = Interlocked.Increment(ref _captureGen);
             _running = true;
@@ -176,6 +130,61 @@ public sealed class Win32StreamingMicCapture : IStreamingMicCapture
             _pumpThread.Start();
             return true;
         }
+    }
+
+    private bool TryOpenHardwareLocked(out string? errorMessage)
+    {
+        errorMessage = null;
+        CleanupLocked();
+        _headIdx = 0;
+
+        var fmt = new WAVEFORMATEX
+        {
+            wFormatTag = 1,
+            nChannels = 1,
+            nSamplesPerSec = 16000,
+            wBitsPerSample = 16,
+            nBlockAlign = 2,
+            nAvgBytesPerSec = 32000,
+            cbSize = 0
+        };
+
+        int devId = Win32AudioDevices.ResolveInputDeviceId(_targetDeviceName);
+        int openRes = waveInOpen(out _hWaveIn, devId, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
+        if ((openRes != 0 || _hWaveIn == IntPtr.Zero) && devId != Win32AudioDevices.WaveMapper)
+            openRes = waveInOpen(out _hWaveIn, Win32AudioDevices.WaveMapper, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
+
+        if (openRes != 0 || _hWaveIn == IntPtr.Zero)
+        {
+            _hWaveIn = IntPtr.Zero;
+            errorMessage = "No se detectó micrófono disponible (continuando solo con visión + voz del coach).";
+            return false;
+        }
+
+        uint hdrSize = (uint)Marshal.SizeOf<WAVEHDR>();
+        for (int i = 0; i < NumBuffers; i++)
+        {
+            _dataPtrs[i] = Marshal.AllocHGlobal(ChunkBytes);
+            var hdr = new WAVEHDR { lpData = _dataPtrs[i], dwBufferLength = ChunkBytes };
+            _hdrPtrs[i] = Marshal.AllocHGlobal((int)hdrSize);
+            Marshal.StructureToPtr(hdr, _hdrPtrs[i], false);
+            if (waveInPrepareHeader(_hWaveIn, _hdrPtrs[i], hdrSize) != 0 ||
+                waveInAddBuffer(_hWaveIn, _hdrPtrs[i], hdrSize) != 0)
+            {
+                CleanupLocked();
+                errorMessage = "No se pudo preparar buffer de captura de micrófono.";
+                return false;
+            }
+        }
+
+        if (waveInStart(_hWaveIn) != 0)
+        {
+            CleanupLocked();
+            errorMessage = "No se pudo iniciar captura de micrófono.";
+            return false;
+        }
+
+        return true;
     }
 
     private void PumpLoop(Action<byte[]> onChunk, int myGen)
@@ -196,6 +205,7 @@ public sealed class Win32StreamingMicCapture : IStreamingMicCapture
                     string? errMsg = null;
                     Action<string>? errCb = null;
 
+                    bool needHardwareReconnect = false;
                     lock (_sync)
                     {
                         if (!_running || Volatile.Read(ref _captureGen) != myGen || _hWaveIn == IntPtr.Zero)
@@ -222,8 +232,9 @@ public sealed class Win32StreamingMicCapture : IStreamingMicCapture
                         int mm = waveInAddBuffer(_hWaveIn, hp, hdrSize);
                         if (mm != 0)
                         {
-                            _running = false;
-                            errMsg = $"Micrófono desconectado o interrumpido (WinMM {mm}).";
+                            needHardwareReconnect = true;
+                            CleanupLocked();
+                            errMsg = $"🔌 Micrófono desconectado temporalmente (WinMM {mm}) — reconectando automáticamente...";
                             errCb = _onError;
                         }
                         else
@@ -232,10 +243,18 @@ public sealed class Win32StreamingMicCapture : IStreamingMicCapture
                         }
                     }
 
-                    if (errMsg is not null)
+                    if (needHardwareReconnect)
                     {
-                        try { errCb?.Invoke(errMsg); } catch { }
-                        break;
+                        if (errMsg is not null)
+                        {
+                            try { errCb?.Invoke(errMsg); } catch { }
+                        }
+
+                        if (!WaitAndReconnectHardware(myGen))
+                            break;
+
+                        try { errCb?.Invoke("🎤 Micrófono USB/Bluetooth reconectado automáticamente."); } catch { }
+                        break; // Restart outer scan loop cleanly from buffer 0
                     }
 
                     if (copy is not null)
@@ -259,6 +278,32 @@ public sealed class Win32StreamingMicCapture : IStreamingMicCapture
                 }
             }
         }
+    }
+
+    private bool WaitAndReconnectHardware(int myGen)
+    {
+        int[] backoffMs = [1000, 1500, 2500, 3500];
+        int attempt = 0;
+        while (_running && Volatile.Read(ref _captureGen) == myGen && !_disposed)
+        {
+            int delay = backoffMs[Math.Min(attempt, backoffMs.Length - 1)];
+            attempt++;
+            for (int slept = 0; slept < delay; slept += 50)
+            {
+                if (!_running || Volatile.Read(ref _captureGen) != myGen || _disposed)
+                    return false;
+                Thread.Sleep(50);
+            }
+
+            lock (_sync)
+            {
+                if (!_running || Volatile.Read(ref _captureGen) != myGen || _disposed)
+                    return false;
+                if (TryOpenHardwareLocked(out _))
+                    return true;
+            }
+        }
+        return false;
     }
 
     public void Stop()

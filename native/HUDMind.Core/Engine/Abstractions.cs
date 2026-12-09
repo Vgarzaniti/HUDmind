@@ -78,6 +78,7 @@ public sealed record AudioSceneSnapshot(
 public interface IAudioSceneMonitor : IDisposable
 {
     AudioSceneSnapshot SampleOtherAudio();
+    void SetTargetOutputDevice(string? deviceName) { }
 }
 
 public sealed class NullAudioSceneMonitor : IAudioSceneMonitor
@@ -152,6 +153,7 @@ public interface IStreamingPcmPlayer : IDisposable
     bool IsPlayingAudio { get; }
     bool IsActivelyPlaying => IsPlayingAudio;
     void SetDevice(string? deviceName) { }
+    void SetEchoHangoverMs(int hangoverMs) { }
     void PreOpenDevice() { }
     void SetVolume(double volume);
     void EnqueuePcm24k(byte[] pcmBytes);

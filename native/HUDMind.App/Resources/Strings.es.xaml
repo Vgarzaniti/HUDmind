@@ -259,6 +259,16 @@
     <sys:String x:Key="StrChkSimpleUiMode">✨ Vista Simple (ocultar controles técnicos avanzados en la pantalla principal)</sys:String>
     <sys:String x:Key="StrChkSpeakUiAnnouncements">🔊 Leer en voz alta los avisos y cambios de estado de la interfaz</sys:String>
     <sys:String x:Key="StrLblAccessShortcuts">Atajos de accesibilidad: Tab (foco visible) · Alt+1..5 (secciones) · Ctrl + / Ctrl - / Ctrl 0 (zoom texto)</sys:String>
+    <sys:String x:Key="StrLblAudioEnv">Entorno de Audio:</sys:String>
+    <sys:String x:Key="StrCmbAudioEnvAuto">🎧 Automático (Balanceado)</sys:String>
+    <sys:String x:Key="StrCmbAudioEnvHeadset">🎧 Auriculares (Interrupción rápida)</sys:String>
+    <sys:String x:Key="StrCmbAudioEnvSpeakers">🔊 Parlantes (Anti-eco reforzado)</sys:String>
+    <sys:String x:Key="StrLblMicSens">Sensibilidad de Micrófono:</sys:String>
+    <sys:String x:Key="StrCmbMicSensAuto">✨ Automática (Piso de ruido adaptativo)</sys:String>
+    <sys:String x:Key="StrCmbMicSensHigh">🔊 Alta (Micrófono suave / dinámico)</sys:String>
+    <sys:String x:Key="StrCmbMicSensNormal">⚖ Normal</sys:String>
+    <sys:String x:Key="StrCmbMicSensLow">🔇 Baja (Ambiente con ruido)</sys:String>
+    <sys:String x:Key="StrChkMicNoiseFilter">🎙 Filtro anti-ruido de ventilador (85 Hz) + nivelación automática de voz (AGC)</sys:String>
     <sys:String x:Key="StrSaveBarNote">Los cambios de volumen, velocidad, cartel y voz se aplican en tiempo real al guardar.</sys:String>
     <sys:String x:Key="StrBtnSaveConfig">💾 Guardar y Aplicar Cambios</sys:String>
 </ResourceDictionary>

@@ -84,7 +84,11 @@ public sealed class HybridVoiceService : IVoiceOutputService
         }
     }
 
-    public void SetOutputDevice(string? deviceName) => _winRt.SetOutputDevice(deviceName);
+    public void SetOutputDevice(string? deviceName)
+    {
+        _winRt.SetOutputDevice(deviceName);
+        _instant.SetOutputDevice(deviceName);
+    }
 
     public void SetSpeechRate(string? rate)
     {

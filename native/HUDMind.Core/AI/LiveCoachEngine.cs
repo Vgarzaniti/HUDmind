@@ -43,6 +43,7 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
     private readonly object _hashLock = new();
     private readonly object _audioStateLock = new();
     private readonly object _micGateLock = new();
+    private readonly AdaptiveMicDsp _micDsp = new();
     private readonly object _followUpLock = new();
     private readonly object _modeLock = new();
     private readonly ConcurrentDictionary<int, Task> _inFlightTasks = new();
@@ -130,6 +131,7 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
             string prevOutputDevice = _activeOutputDeviceName;
             _config.CopyRuntimePreferencesFrom(config);
             SetVolume(_config.TtsVolume);
+            _pcmPlayer.SetEchoHangoverMs(AdaptiveMicDsp.ResolveEchoHangoverMs(_config.AudioEnvironmentMode));
             modeName = _config.CommunicationMode;
             _micEnabled = _config.IsMicActive;
             bool inputDeviceChanged = !string.Equals(
@@ -273,6 +275,7 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
         _activeOutputDeviceName = cleanOut;
         if (_disposed) return;
         _pcmPlayer.SetDevice(cleanOut);
+        _audioMonitor.SetTargetOutputDevice(cleanOut);
         lock (_micGateLock)
         {
             if (_disposed) return;
@@ -289,8 +292,11 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
 
             var cleanIn = (_config.AudioInputDeviceName ?? string.Empty).Trim();
             var cleanOut = (_config.AudioOutputDeviceName ?? string.Empty).Trim();
+            _micDsp.Reset();
             _pcmPlayer.SetDevice(cleanOut);
+            _pcmPlayer.SetEchoHangoverMs(AdaptiveMicDsp.ResolveEchoHangoverMs(_config.AudioEnvironmentMode));
             _pcmPlayer.SetVolume(_config.TtsVolume);
+            _audioMonitor.SetTargetOutputDevice(cleanOut);
             if (_config.IsCoachVoiceActive)
                 _pcmPlayer.PreOpenDevice();
             _mic.SetDevice(cleanIn);
@@ -1277,7 +1283,8 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
                         }
                     }
 
-                    double rms = AudioPcmUtilities.ComputeRms16(pcmChunk);
+                    var (filteredPcm, rms) = _micDsp.FilterAndMeasure(pcmChunk, _config.EnableMicNoiseFilter);
+                    var thresholds = _micDsp.GetThresholds(_config);
                     if (pttMode)
                     {
                         int prevPttUi = Interlocked.Exchange(ref _lastPttActiveState, pttHeld ? 1 : 0);
@@ -1289,13 +1296,13 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
                     else
                     {
                         Interlocked.Exchange(ref _lastPttActiveState, 0);
-                        if (rms >= 420.0)
+                        if (rms >= thresholds.OpenMicUiWaveRms)
                             NotifyOverlayVoiceActivity(true, Math.Clamp(rms / 3200.0, 0.12, 1.0), _modelSpeaking, _modelSpeaking ? 0.55 : 0.0);
                     }
                     bool coachAudible = _modelSpeaking || _pcmPlayer.IsPlayingAudio;
 
                     // Acoustic Echo Shield: active strictly while coach audio is playing or hanging over speakers.
-                    // Never deafens normal open_mic user voice when speakers are silent.
+                    // Adapts dynamically between Headset (fast interrupt), Auto, and Speakers (reinforced AEC).
                     if (coachAudible)
                     {
                         if (pttInReleaseTail)
@@ -1303,20 +1310,18 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
 
                         if (pttMode && pttHeld)
                         {
-                            if (rms < 650.0)
+                            if (rms < thresholds.PttBargeInRms)
                                 return;
                         }
                         else
                         {
-                            // Require >=2 consecutive frames (~200ms sustained speech >=1750 RMS) so 100ms loud clicks/bangs NEVER chop audio;
-                            // allow single-frame override ONLY on genuine loud player shout (>=2850 RMS).
-                            if (rms < 1750.0)
+                            if (rms < thresholds.BargeInSustainedRms)
                             {
                                 Interlocked.Exchange(ref _bargeInConsecutiveFrames, 0);
                                 return;
                             }
                             bool sustainedTwoFrames = Interlocked.Increment(ref _bargeInConsecutiveFrames) >= 2;
-                            bool urgentShoutOverride = rms >= 2850.0;
+                            bool urgentShoutOverride = rms >= thresholds.BargeInShoutRms;
                             if (!sustainedTwoFrames && !urgentShoutOverride)
                                 return;
                         }
@@ -1354,7 +1359,7 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
                     }
                     else
                     {
-                        if (rms >= 540.0)
+                        if (rms >= thresholds.OpenMicVoiceRms)
                         {
                             Interlocked.Exchange(ref _lastMicVoiceUtcTicks, nowTicks);
                             Interlocked.Exchange(ref _lastTurnRequestTick, Stopwatch.GetTimestamp());
@@ -1363,6 +1368,7 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
                         }
                         else
                         {
+                            _micDsp.ObserveQuietFrame(rms, coachAudible);
                             long lastMic = Interlocked.Read(ref _lastMicVoiceUtcTicks);
                             if (lastMic == 0)
                                 return;
@@ -1376,7 +1382,10 @@ public sealed class RealtimeLiveCoachOrchestrator : ICoachEngine
                         }
                     }
 
-                    micChan.Writer.TryWrite(sendDigitalSilence ? new byte[pcmChunk.Length] : pcmChunk);
+                    byte[] outboundPcm = sendDigitalSilence
+                        ? new byte[filteredPcm.Length]
+                        : _micDsp.ApplyGentleVoiceAgc(filteredPcm, rms, _config.EnableMicNoiseFilter);
+                    micChan.Writer.TryWrite(outboundPcm);
                 },
                 err =>
                 {

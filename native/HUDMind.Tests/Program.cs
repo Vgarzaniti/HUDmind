@@ -5044,6 +5044,147 @@ await RunTest("80. OverlayWidgetRegistry isolates user/runtime sources & UserCon
     return Task.CompletedTask;
 });
 
+// 81. AdaptiveMicDsp (85Hz HPF fan-hum rejection, adaptive noise floor, headset/speakers profiles, gentle AGC & UserConfig round-trip)
+await RunTest("81. AdaptiveMicDsp 85Hz HPF, adaptive noise floor, headset vs speakers profiles & gentle AGC", () =>
+{
+    var dsp = new AdaptiveMicDsp();
+
+    // 1) 85Hz HPF strongly attenuates DC / 30Hz low-frequency PC fan rumble while preserving human speech frequencies
+    var dcHum = new byte[3200]; // 100ms at 16kHz with constant DC offset +2000
+    for (int i = 0; i < 1600; i++)
+    {
+        dcHum[i * 2] = (byte)(2000 & 0xFF);
+        dcHum[i * 2 + 1] = (byte)((2000 >> 8) & 0xFF);
+    }
+    // Feed 2 frames so filter reaches steady-state
+    _ = dsp.FilterAndMeasure(dcHum, enableNoiseFilter: true);
+    var (_, humRms) = dsp.FilterAndMeasure(dcHum, enableNoiseFilter: true);
+    Assert(humRms < 120.0, $"85Hz HPF must strongly attenuate DC/sub-bass hum (got {humRms:F1} RMS vs 2000 input)");
+
+    dsp.Reset();
+    var speechTone = MakeSinePcm16(1600, amplitude: 1200);
+    var (filteredSpeech, speechRms) = dsp.FilterAndMeasure(speechTone, enableNoiseFilter: true);
+    Assert(speechRms >= 1120.0 && speechRms <= 1250.0, $"85Hz HPF must preserve speech passband unity gain (got {speechRms:F1})");
+
+    // 2) Adaptive noise floor raises open-mic gate smoothly in noisy rooms without breaking headset/speakers profiles
+    var autoCfg = new UserConfig { AudioEnvironmentMode = "auto", MicSensitivity = "auto" };
+    double baseVoice = dsp.GetThresholds(autoCfg).OpenMicVoiceRms;
+    for (int i = 0; i < 6; i++)
+        dsp.ObserveQuietFrame(420.0, coachAudible: false);
+    double adaptedVoice = dsp.GetThresholds(autoCfg).OpenMicVoiceRms;
+    Assert(adaptedVoice > baseVoice && adaptedVoice >= 850.0,
+        $"Adaptive noise floor must elevate open-mic gate on 420 RMS ambient noise (base={baseVoice}, adapted={adaptedVoice:F1})");
+
+    var headsetTh = dsp.GetThresholds(new UserConfig { AudioEnvironmentMode = "headset", MicSensitivity = "high" });
+    var speakerTh = dsp.GetThresholds(new UserConfig { AudioEnvironmentMode = "speakers", MicSensitivity = "low" });
+    Assert(headsetTh.EchoHangoverMs == 120 && speakerTh.EchoHangoverMs == 560 &&
+           headsetTh.BargeInSustainedRms < speakerTh.BargeInSustainedRms,
+        $"Headset vs Speakers profiles mismatch (headset={headsetTh}, speakers={speakerTh})");
+
+    // 3) Gentle AGC lifts quiet dynamic mic speech while soft-limiting loud shouts below hard clipping
+    var quietSpeech = MakeSinePcm16(1600, amplitude: 800);
+    var boosted = dsp.ApplyGentleVoiceAgc(quietSpeech, 800.0, enableFilter: true);
+    Assert(AudioPcmUtilities.ComputeRms16(boosted) > 950.0, "Gentle AGC must lift quiet speech cleanly");
+
+    var loudShout = MakeSinePcm16(1600, amplitude: 31500);
+    var limited = dsp.ApplyGentleVoiceAgc(loudShout, 31500.0, enableFilter: true);
+    Assert(AudioPcmUtilities.ComputeRms16(limited) <= 32767.0, "Soft limiter must keep loud shouts bounded cleanly");
+
+    // 4) UserConfig audio v2 normalization & persistence round-trip
+    Assert(UserConfig.NormalizeAudioEnvironmentMode("HEADSET") == "headset", "Headset env normalization failed");
+    Assert(UserConfig.NormalizeAudioEnvironmentMode("speakers") == "speakers", "Speakers env normalization failed");
+    Assert(UserConfig.NormalizeMicSensitivity("HIGH") == "high", "Mic sensitivity normalization failed");
+    var tmpRoot = Path.Combine(Path.GetTempPath(), $"hudmind-audio2-{Guid.NewGuid():N}");
+    try
+    {
+        var repo = new ConfigRepository(tmpRoot);
+        var cfg = new UserConfig { AudioEnvironmentMode = "headset", MicSensitivity = "high", EnableMicNoiseFilter = false };
+        repo.SaveUserConfig(cfg);
+        var loaded = repo.LoadUserConfig();
+        Assert(loaded.AudioEnvironmentMode == "headset" && loaded.MicSensitivity == "high" && !loaded.EnableMicNoiseFilter,
+            "Audio v2 UserConfig fields failed persistence round-trip");
+        loaded.ResetPreferencesToDefaults();
+        Assert(loaded.AudioEnvironmentMode == "auto" && loaded.MicSensitivity == "auto" && loaded.EnableMicNoiseFilter,
+            "ResetPreferencesToDefaults must restore Audio v2 defaults");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpRoot, recursive: true); } catch { }
+    }
+    return Task.CompletedTask;
+});
+
+// 82. WhisperSpeechToTextClient (RIFF WAV, SSRF guard, Groq-first routing) & ClassicPttVoiceBridge E2E
+await RunTest("82. WhisperSpeechToTextClient & ClassicPttVoiceBridge deliver Push-to-Talk speech in Classic Mode", async () =>
+{
+    // 1) Groq preferred over OpenAI for free ultra-fast whisper-large-v3-turbo
+    var ep = WhisperSpeechToTextClient.TryResolveFromAccounts([
+        new ProviderAccount { Provider = "openai", ApiKey = "sk-openai-123", Priority = 1, Enabled = true },
+        new ProviderAccount { Provider = "groq", ApiKey = "gsk_groq_secret_456", Priority = 2, Enabled = true }
+    ]);
+    Assert(ep is not null && ep.ProviderId == "groq" && ep.Model == "whisper-large-v3-turbo" &&
+           ep.EndpointUrl.EndsWith("/audio/transcriptions", StringComparison.Ordinal),
+        $"Expected Groq Whisper endpoint preference, got {ep}");
+
+    // 2) RIFF 16kHz mono WAV builder integrity
+    var pcm = MakeSinePcm16(6400, amplitude: 1500); // 400ms
+    var wav = WhisperSpeechToTextClient.BuildWav16kMono(pcm);
+    Assert(wav.Length == 44 + pcm.Length && Encoding.ASCII.GetString(wav, 0, 4) == "RIFF" &&
+           Encoding.ASCII.GetString(wav, 8, 4) == "WAVE",
+        "BuildWav16kMono produced invalid RIFF WAVE header");
+
+    // 3) SSRF guard blocks untrusted remote HTTP endpoints
+    using var ssrfClient = new WhisperSpeechToTextClient(new HttpClient(new FakeHttpHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)))));
+    var (okSsrf, _, errSsrf) = await ssrfClient.TranscribePcm16kAsync(
+        pcm, new WhisperSpeechToTextClient.WhisperEndpoint("groq", "http://169.254.169.254/latest", "whisper-large-v3-turbo", "gsk_secret"));
+    Assert(!okSsrf && errSsrf.Contains("bloqueado", StringComparison.OrdinalIgnoreCase),
+        $"Expected SSRF block on metadata URL, got ok={okSsrf} err={errSsrf}");
+
+    // 4) Full ClassicPttVoiceBridge E2E: PTT hold -> PCM filtered -> PTT release -> Whisper HTTP -> transcript routed
+    string? seenAuth = null;
+    using var fakeHttp = new HttpClient(new FakeHttpHandler(req =>
+    {
+        seenAuth = req.Headers.Authorization?.ToString();
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"text":"Should I force buy this round?"}""", Encoding.UTF8, "application/json")
+        });
+    }));
+
+    var stubMic = new StubStreamingMic();
+    var sttClient = new WhisperSpeechToTextClient(fakeHttp);
+    bool pttHeld = false;
+    var transcriptTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var cfg = new UserConfig { VoiceLanguage = "en", AudioEnvironmentMode = "headset" };
+    cfg.SetCommunicationMode("conversation");
+
+    using var bridge = new ClassicPttVoiceBridge(
+        cfg,
+        stubMic,
+        sttClient,
+        ep!,
+        isPttKeyPressed: () => pttHeld,
+        isPaused: () => false,
+        onTranscriptAsync: (text, _) => { transcriptTcs.TrySetResult(text); return Task.FromResult(true); },
+        overlay: new RecordingOverlay());
+
+    bridge.StartOrSync(cfg);
+    Assert(bridge.IsActive, "ClassicPttVoiceBridge must start mic capture in conversation mode");
+
+    pttHeld = true;
+    for (int i = 0; i < 5; i++) // 500ms speech (> 350ms min)
+        stubMic.PushChunk(MakeSinePcm16(1600, amplitude: 1400));
+
+    pttHeld = false;
+    stubMic.PushChunk(MakeSinePcm16(1600, amplitude: 50)); // release frame triggers transcription
+
+    var finished = await Task.WhenAny(transcriptTcs.Task, Task.Delay(3000));
+    Assert(finished == transcriptTcs.Task &&
+           (await transcriptTcs.Task).Contains("force buy", StringComparison.OrdinalIgnoreCase) &&
+           seenAuth == "Bearer gsk_groq_secret_456",
+        $"ClassicPttVoiceBridge did not transcribe & route PTT speech (auth={seenAuth})");
+});
+
 Console.WriteLine($"\nRESULT: {passed} passed, {failed} failed.");
 Environment.Exit(failed > 0 ? 1 : 0);
 

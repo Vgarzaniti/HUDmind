@@ -451,6 +451,15 @@ public sealed class UserConfig
     [JsonPropertyName("speak_ui_announcements")]
     public bool SpeakUiAnnouncements { get; set; } = false;
 
+    [JsonPropertyName("audio_environment_mode")]
+    public string AudioEnvironmentMode { get; set; } = "auto"; // auto | headset | speakers
+
+    [JsonPropertyName("mic_sensitivity")]
+    public string MicSensitivity { get; set; } = "auto"; // auto | high | normal | low
+
+    [JsonPropertyName("enable_mic_noise_filter")]
+    public bool EnableMicNoiseFilter { get; set; } = true;
+
     [JsonIgnore]
     public string PreviousMatchFocus { get; set; } = string.Empty;
 
@@ -522,6 +531,9 @@ public sealed class UserConfig
         UiFontScale = Math.Clamp(source.UiFontScale <= 0 ? 1.0 : source.UiFontScale, 1.0, 1.5);
         SimpleUiMode = source.SimpleUiMode;
         SpeakUiAnnouncements = source.SpeakUiAnnouncements;
+        AudioEnvironmentMode = NormalizeAudioEnvironmentMode(source.AudioEnvironmentMode);
+        MicSensitivity = NormalizeMicSensitivity(source.MicSensitivity);
+        EnableMicNoiseFilter = source.EnableMicNoiseFilter;
         RuntimeTrendSummary = source.RuntimeTrendSummary;
         HasCompletedOnboarding = source.HasCompletedOnboarding;
         HotkeyTogglePause = source.HotkeyTogglePause;
@@ -560,6 +572,23 @@ public sealed class UserConfig
             "high_contrast_dark" or "hc_dark" => "high_contrast_dark",
             "high_contrast_light" or "hc_light" => "high_contrast_light",
             _ => "modern_dark"
+        };
+
+    public static string NormalizeAudioEnvironmentMode(string? mode) =>
+        (mode ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "headset" or "headphones" => "headset",
+            "speakers" or "speaker" => "speakers",
+            _ => "auto"
+        };
+
+    public static string NormalizeMicSensitivity(string? mode) =>
+        (mode ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "high" => "high",
+            "normal" or "medium" => "normal",
+            "low" => "low",
+            _ => "auto"
         };
 
     /// <summary>

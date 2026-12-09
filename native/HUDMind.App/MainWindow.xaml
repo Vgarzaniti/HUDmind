@@ -1105,7 +1105,7 @@
                                         <!-- Reusable Vector Spectrum Bar echoing cyber-tactical HUD audio aesthetics -->
                                         <DockPanel Margin="0,0,0,10">
                                             <Border DockPanel.Dock="Right" Background="#071B19" BorderBrush="#134E4A" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="10,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="Anti-Click + Catmull-Rom 24kHz" Foreground="#6EE7B7" FontFamily="Consolas" FontSize="10.5" FontWeight="SemiBold" />
+                                                <TextBlock Text="85Hz HPF + AGC + Anti-Click 24kHz" Foreground="#6EE7B7" FontFamily="Consolas" FontSize="10.5" FontWeight="SemiBold" />
                                             </Border>
                                             <controls:AudioWaveformControl x:Name="SettingsVoiceWave" />
                                         </DockPanel>
@@ -1117,6 +1117,8 @@
                                                 <ColumnDefinition Width="80" />
                                             </Grid.ColumnDefinitions>
                                             <Grid.RowDefinitions>
+                                                <RowDefinition Height="36" />
+                                                <RowDefinition Height="36" />
                                                 <RowDefinition Height="36" />
                                                 <RowDefinition Height="36" />
                                                 <RowDefinition Height="36" />
@@ -1174,8 +1176,24 @@
                                             <TextBlock Grid.Row="8" Grid.Column="0" Text="{DynamicResource StrLblVoiceVol}" VerticalAlignment="Center" />
                                             <Slider x:Name="SldVolume" Grid.Row="8" Grid.Column="1" Minimum="0" Maximum="1" TickFrequency="0.05" VerticalAlignment="Center" ValueChanged="SldVolume_ValueChanged" />
                                             <TextBlock x:Name="LblVolumePct" Grid.Row="8" Grid.Column="2" Text="75%" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0" />
+
+                                            <TextBlock Grid.Row="9" Grid.Column="0" Text="{DynamicResource StrLblAudioEnv}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CmbAudioEnvironment" Grid.Row="9" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Entorno de audio auriculares o parlantes">
+                                                <ComboBoxItem Content="{DynamicResource StrCmbAudioEnvAuto}" Tag="auto" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbAudioEnvHeadset}" Tag="headset" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbAudioEnvSpeakers}" Tag="speakers" />
+                                            </ComboBox>
+
+                                            <TextBlock Grid.Row="10" Grid.Column="0" Text="{DynamicResource StrLblMicSens}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CmbMicSensitivity" Grid.Row="10" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Sensibilidad del micrófono">
+                                                <ComboBoxItem Content="{DynamicResource StrCmbMicSensAuto}" Tag="auto" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbMicSensHigh}" Tag="high" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbMicSensNormal}" Tag="normal" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbMicSensLow}" Tag="low" />
+                                            </ComboBox>
                                         </Grid>
                                         <CheckBox x:Name="ChkEnableAudioCues" Content="{DynamicResource StrChkAudioCues}" Margin="0,8,0,0" ToolTip="Emite un tono sutil al usar atajos (silenciado en modo Solo Texto)." />
+                                        <CheckBox x:Name="ChkEnableMicNoiseFilter" Content="{DynamicResource StrChkMicNoiseFilter}" Margin="0,6,0,0" ToolTip="Filtra zumbidos graves de ventilador (&lt;85 Hz) y nivela automáticamente micrófonos suaves (desactívalo si ya usas NVIDIA Broadcast)." />
                                     </StackPanel>
                                 </Border>
 

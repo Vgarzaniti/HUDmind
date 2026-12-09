@@ -15,8 +15,8 @@
 - **Dual Conversational & Turn-Based Engines:**
   - **Live Conversational (Bidirectional WebSocket):** 16 kHz mic input ↔ 24 kHz native voice output + live screen frames with acoustic echo suppression and smart *barge-in*, compatible with **Gemini Live**, **OpenAI Realtime**, and **xAI Grok Voice**.
   - **Multi-AI Turn Engine (HTTP/2 Keep-Alive + Hedged Vision Racing):** automatic failover across **Gemini**, **Groq (free LPU)**, **OpenCode Go** (HUD vision with `x-opencode-session` header and `/usage` quota verification), **OpenAI**, **Claude**, **xAI**, **Mistral**, **OpenRouter**, **Pollinations**, **Airforce**, and local **Ollama** + blind text-only models powered by **Windows WinRT OCR + official Logs/APIs** (`Rocket League`, `VALORANT`, `League of Legends` API `127.0.0.1:2999`, `CS2` and `Dota 2` Valve GSI `127.0.0.1:47315`).
-- **3 Independent Communication Modes + Text Chat:**
-  - `🎙 Charla`: live microphone (**Open Mic with echo suppression** or **Push-to-Talk** key) + coach voice.
+- **3 Independent Communication Modes + Text Chat + Audio Engine v2:**
+  - `🎙 Charla`: live microphone (**Open Mic with adaptive DSP —85 Hz fan-rumble high-pass filter, automatic ambient noise floor, gentle speech AGC—, *Auto / Headset / Speakers* environment profiles, and dynamic echo suppression** or **Push-to-Talk** key, including **Classic Mode** voice input via Groq/OpenAI Whisper STT) + coach voice with **USB/Bluetooth auto-reconnect**, full untruncated WASAPI device names, and unified WinRT/SAPI5/WASAPI output routing.
   - `🔊 Solo voz del coach`: microphone off, coach speaks while you can send text chat messages.
   - `💬 Solo texto`: 100% silent, written chat + overlay only.
 - **Skill Tier / Rank, Contextual Tactical RAG, Active Role, High-Signal Continuous Watch & Measurable Leak Tracking:** adapts depth and vocabulary from *Beginner* to *Pro / GC / Radiant / Faceit 10* in English or Spanish, retrieves live playbooks and drills via **local Tactical RAG (BM25 + phase/role/rank tags + optional OpenCode Go embeddings)**, lets you pick an in-match role (`1v1`, `2v2/3v3`, `Entry`, `AWP`, `Anchor/IGL`, `Jungle`, etc.), runs by default in **Continuous Watch · High-Signal Only (`event_first`)** (silence-first background monitoring with zero timer filler during clean play, `<5 ms` deterministic local alerts, attempt-based cadence in `training`, and dead-time briefing cards), and tracks recurring habits (**Today vs Previous** in `logs/leaks.json`).
@@ -93,7 +93,7 @@ On the **[Releases](https://github.com/Vgarzaniti/HUDmind/releases/latest)** pag
 # 1. Build entire solution (0 warnings / 0 errors)
 dotnet build native\HUDMind.sln -c Release
 
-# 2. Cross-platform Core suite (80 tests) + Native Windows suite (26) + WPF UI E2E (12) + WPF smoke
+# 2. Cross-platform Core suite (82 tests) + Native Windows suite (27) + WPF UI E2E (12) + WPF smoke
 dotnet run --project native\HUDMind.Tests\HUDMind.Tests.csproj -c Release --no-build
 dotnet run --project native\HUDMind.Windows.Tests\HUDMind.Windows.Tests.csproj -c Release --no-build
 dotnet run --project native\HUDMind.UiTests\HUDMind.UiTests.csproj -c Release --no-build
@@ -152,8 +152,8 @@ You can also launch directly via [HUDMind.bat](HUDMind.bat).
 │   ├── HUDMind.Windows/            # GDI Capture, Local HUD Vision, CWE-78 Sidecars, WinMM Audio, WinRT TTS/OCR, GSI, IPC, InPlaceUpdater
 │   ├── HUDMind.App/                # WPF UI (0% GPU default / opt-in GPU, Simple View, WCAG AA/AAA), Overlay + Widgets, Community Hub
 │   ├── HUDMind.Packer/             # Build-time AES-256-GCM vault compiler (Profiles + ProtectedAssets -> Vault.bin)
-│   ├── HUDMind.Tests/              # Cross-platform Core test suite (80 tests)
-│   ├── HUDMind.Windows.Tests/      # Win32, Local Vision, Sidecars, WASAPI, GSI, RCON, WS, TLS, DPAPI, IPC, Updater & Audio (26 tests)
+│   ├── HUDMind.Tests/              # Cross-platform Core test suite (82 tests)
+│   ├── HUDMind.Windows.Tests/      # Win32, Local Vision, Sidecars, WASAPI, GSI, RCON, WS, TLS, DPAPI, IPC, Updater & Audio v2 (27 tests)
 │   └── HUDMind.UiTests/            # Live WPF UI Automation E2E test suite on isolated HUDMind.Native.exe (12 tests)
 ├── packaging/winget/               # Ready-to-submit WinGet 1.6 package manifests
 ├── profiles/                       # Game profiles and tactical prompts

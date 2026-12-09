@@ -1125,6 +1125,45 @@ await RunTest("W26. ExternalReplaySidecarRunner injection guards & Windows DPAPI
     }
 });
 
+// W27. Audio v2 Windows checks: full WASAPI name <-> 31-char WinMM matching, dynamic echo hangover & SAPI/WASAPI output routing
+await RunTest("W27. Win32AudioDevices WASAPI/WinMM 31-char matching, dynamic echo hangover & SAPI/WASAPI output routing", () =>
+{
+    // 1) Full WASAPI friendly name matches WinMM 31-char truncated szPname bidirectionally
+    const string fullWasapi = "Headset Microphone (HyperX Cloud II Wireless)";
+    const string truncatedWinMm = "Headset Microphone (HyperX Clou"; // 31 chars
+    Assert(Win32AudioDevices.IsDeviceNameMatch(truncatedWinMm, fullWasapi) &&
+           Win32AudioDevices.IsDeviceNameMatch(fullWasapi, truncatedWinMm) &&
+           !Win32AudioDevices.IsDeviceNameMatch("Speakers (Realtek High Definiti", fullWasapi),
+        "Win32AudioDevices.IsDeviceNameMatch must bridge full WASAPI names with 31-char WinMM names cleanly");
+
+    // 2) Win32StreamingPcmPlayer respects dynamic SetEchoHangoverMs (120ms headset vs 560ms speakers) in headless virtual mode
+    using var headsetPlayer = new Win32StreamingPcmPlayer(headlessVirtualMode: true);
+    headsetPlayer.SetEchoHangoverMs(120);
+    headsetPlayer.PreOpenDevice();
+    headsetPlayer.EnqueuePcm24k(new byte[4800]); // 100ms
+    headsetPlayer.FlushBuffered();
+    Assert(headsetPlayer.IsPlayingAudio, "Headset player should be active immediately after FlushBuffered");
+    Thread.Sleep(320); // 100ms audio + 48ms tail + 120ms hangover = ~268ms -> must be clear by 320ms!
+    Assert(!headsetPlayer.IsPlayingAudio, "Headset 120ms echo hangover must clear quickly for instant barge-in");
+
+    using var speakerPlayer = new Win32StreamingPcmPlayer(headlessVirtualMode: true);
+    speakerPlayer.SetEchoHangoverMs(560);
+    speakerPlayer.PreOpenDevice();
+    speakerPlayer.EnqueuePcm24k(new byte[4800]);
+    speakerPlayer.FlushBuffered();
+    Thread.Sleep(280); // 148ms audio + 560ms hangover = ~708ms -> must STILL shield speakers at 280ms!
+    Assert(speakerPlayer.IsPlayingAudio, "Speaker 560ms echo hangover must stay active past 280ms");
+
+    // 3) HybridVoiceService & WasapiAudioSceneMonitor safely accept custom target output device names without crashing
+    using var hybrid = new HybridVoiceService();
+    hybrid.SetOutputDevice("NonExistent Custom Headset (Virtual)");
+    using var monitor = new WasapiAudioSceneMonitor();
+    monitor.SetTargetOutputDevice("NonExistent Custom Headset (Virtual)");
+    var snap = monitor.SampleOtherAudio();
+    Assert(snap.OtherSessionsPeak01 is >= 0.0 and <= 1.0, "WasapiAudioSceneMonitor must fall back gracefully for missing output device");
+    return Task.CompletedTask;
+});
+
 Console.WriteLine($"\nWINDOWS SUITE RESULT: {passed} passed, {failed} failed.");
 Environment.Exit(failed > 0 ? 1 : 0);
 

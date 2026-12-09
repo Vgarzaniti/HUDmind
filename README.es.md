@@ -15,8 +15,8 @@
 - **Doble Motor Conversacional e Instantáneo:**
   - **Live Conversacional (WebSocket bidireccional):** audio 16 kHz ↔ voz nativa 24 kHz + video en vivo con supresión de eco y *barge-in* inteligente, compatible con **Gemini Live**, **OpenAI Realtime** y **xAI Grok Voice**.
   - **Turnos Multi-IA (HTTP/2 Keep-Alive + Hedged Vision Racing):** failover automático entre **Gemini**, **Groq (LPU gratis)**, **OpenCode Go** (visión HUD con sesión `x-opencode-session` y verificación de cuota `/usage`), **OpenAI**, **Claude**, **xAI**, **Mistral**, **OpenRouter**, **Pollinations**, **Airforce** y **Ollama** local + modelos de solo texto alimentados con **Windows WinRT OCR + Logs/APIs oficiales** (`Rocket League`, `VALORANT`, `League of Legends` API `127.0.0.1:2999`, `CS2` y `Dota 2` Valve GSI `127.0.0.1:47315`).
-- **3 Modos de Comunicación Separados + Chat Escrito:**
-  - `🎙 Charla`: micrófono en vivo (**Mic Abierto con supresión de eco** o **Push-to-Talk** por tecla) + voz del coach.
+- **3 Modos de Comunicación Separados + Chat Escrito + Audio Engine v2:**
+  - `🎙 Charla`: micrófono en vivo (**Mic Abierto con DSP adaptativo —filtro pasa-altos 85 Hz anti-ventilador, umbral de piso de ruido automático y AGC suave—, perfiles *Auto / Auriculares / Parlantes* y supresión de eco dinámica** o **Push-to-Talk** por tecla, incluso en **Modo Clásico** vía Whisper STT con Groq/OpenAI) + voz del coach con **auto-reconexión USB/Bluetooth**, nombres completos WASAPI (sin truncamiento de 31 caracteres) y enrutamiento completo de salida (WinRT + SAPI5 + WASAPI).
   - `🔊 Solo voz del coach`: micrófono apagado, el coach te habla y podés escribir por chat.
   - `💬 Solo texto`: 100% silencioso, solo chat escrito y overlay.
 - **Calibración por Nivel / Rango, RAG Táctico Contextual, Rol Activo, Escucha Continua · Solo Cuando Hace Falta e Historial de Fugas:** adapta profundidad y vocabulario desde *Principiante* hasta *Pro / GC / Radiant / Faceit 10* en Español o Inglés, selecciona reglas y drills en vivo mediante **RAG táctico local (BM25 + etiquetas por fase/rol/rango + soporte opcional de embeddings OpenCode Go)**, permite elegir tu rol en partida (`1v1`, `2v2/3v3`, `Entry`, `AWP`, `Anchor/IGL`, `Jungla`, etc.), opera por defecto en **Escucha Continua · Solo Cuando Hace Falta (`event_first`)** (silencio absoluto sin relleno ni disparos por reloj durante juego limpio, alertas locales `<5 ms` determinísticas, feedback por intentos en `training` y tarjetas breves en tiempo muerto), y mide fugas repetidas (**Hoy vs Anterior** en `logs/leaks.json`).
@@ -93,7 +93,7 @@ En la página de **[Releases](https://github.com/Vgarzaniti/HUDmind/releases/lat
 # 1. Compilar solución completa (0 warnings / 0 errors)
 dotnet build native\HUDMind.sln -c Release
 
-# 2. Suite Core multiplataforma (80 pruebas) + suite nativa Windows (26) + E2E WPF UI (12) + smoke WPF
+# 2. Suite Core multiplataforma (82 pruebas) + suite nativa Windows (27) + E2E WPF UI (12) + smoke WPF
 dotnet run --project native\HUDMind.Tests\HUDMind.Tests.csproj -c Release --no-build
 dotnet run --project native\HUDMind.Windows.Tests\HUDMind.Windows.Tests.csproj -c Release --no-build
 dotnet run --project native\HUDMind.UiTests\HUDMind.UiTests.csproj -c Release --no-build
@@ -152,8 +152,8 @@ También podés iniciar directamente con [HUDMind.bat](HUDMind.bat).
 │   ├── HUDMind.Windows/            # GDI Capture, Visión HUD local, Sidecars CWE-78, WinMM Audio, WinRT TTS/OCR, GSI, IPC, InPlaceUpdater
 │   ├── HUDMind.App/                # UI WPF (0% GPU default / GPU opt-in, Vista Simple, WCAG AA/AAA), Overlay + Widgets, Community Hub
 │   ├── HUDMind.Packer/             # Compilador build-time del vault AES-256-GCM (Perfiles + ProtectedAssets -> Vault.bin)
-│   ├── HUDMind.Tests/              # Suite de pruebas Core multiplataforma (80 casos)
-│   ├── HUDMind.Windows.Tests/      # Suite Win32, Visión local, Sidecars, WASAPI, GSI, RCON, WS, TLS, DPAPI, IPC, Updater & Audio (26 casos)
+│   ├── HUDMind.Tests/              # Suite de pruebas Core multiplataforma (82 casos)
+│   ├── HUDMind.Windows.Tests/      # Suite Win32, Visión local, Sidecars, WASAPI, GSI, RCON, WS, TLS, DPAPI, IPC, Updater & Audio v2 (27 casos)
 │   └── HUDMind.UiTests/            # Suite E2E WPF UI Automation sobre HUDMind.Native.exe aislado (12 casos)
 ├── packaging/winget/               # Manifiestos WinGet 1.6 listos para publicación
 ├── profiles/                       # Perfiles de juegos y prompts tácticos

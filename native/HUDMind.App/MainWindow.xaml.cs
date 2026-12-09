@@ -347,6 +347,12 @@ public partial class MainWindow : Window
             TxtPttKey.Text = string.IsNullOrWhiteSpace(_config.PushToTalkKey) ? "V" : _config.PushToTalkKey;
             SelectByTag(CmbMicDevice, _config.AudioInputDeviceName);
             SelectByTag(CmbSpeakerDevice, _config.AudioOutputDeviceName);
+            if (CmbAudioEnvironment is not null)
+                SelectByTag(CmbAudioEnvironment, UserConfig.NormalizeAudioEnvironmentMode(_config.AudioEnvironmentMode));
+            if (CmbMicSensitivity is not null)
+                SelectByTag(CmbMicSensitivity, UserConfig.NormalizeMicSensitivity(_config.MicSensitivity));
+            if (ChkEnableMicNoiseFilter is not null)
+                ChkEnableMicNoiseFilter.IsChecked = _config.EnableMicNoiseFilter;
             SelectByTag(CmbLanguage, _config.VoiceLanguage);
             if (CmbUiTheme is not null)
                 SelectByTag(CmbUiTheme, UserConfig.NormalizeUiThemeMode(_config.UiThemeMode));
@@ -2971,6 +2977,12 @@ public partial class MainWindow : Window
         if (HotkeyParser.TryParsePushToTalkKey(TxtPttKey.Text, out _, out var pttSafe)) _config.PushToTalkKey = pttSafe;
         _config.AudioInputDeviceName = GetSelectedTag(CmbMicDevice, string.Empty);
         _config.AudioOutputDeviceName = GetSelectedTag(CmbSpeakerDevice, string.Empty);
+        if (CmbAudioEnvironment is not null)
+            _config.AudioEnvironmentMode = UserConfig.NormalizeAudioEnvironmentMode(GetSelectedTag(CmbAudioEnvironment, "auto"));
+        if (CmbMicSensitivity is not null)
+            _config.MicSensitivity = UserConfig.NormalizeMicSensitivity(GetSelectedTag(CmbMicSensitivity, "auto"));
+        if (ChkEnableMicNoiseFilter is not null)
+            _config.EnableMicNoiseFilter = ChkEnableMicNoiseFilter.IsChecked == true;
         _config.TextLanguage = GetSelectedTag(CmbLanguage, "es");
         _config.VoiceLanguage = _config.TextLanguage;
         if (CmbUiTheme is not null)

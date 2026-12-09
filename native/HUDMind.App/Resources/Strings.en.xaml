@@ -259,6 +259,16 @@
     <sys:String x:Key="StrChkSimpleUiMode">✨ Simple View (hide technical power-user selectors on the home screen)</sys:String>
     <sys:String x:Key="StrChkSpeakUiAnnouncements">🔊 Speak UI status changes and notifications aloud</sys:String>
     <sys:String x:Key="StrLblAccessShortcuts">Accessibility shortcuts: Tab (visible focus ring) · Alt+1..5 (jump tabs) · Ctrl + / Ctrl - / Ctrl 0 (zoom text)</sys:String>
+    <sys:String x:Key="StrLblAudioEnv">Audio Environment:</sys:String>
+    <sys:String x:Key="StrCmbAudioEnvAuto">🎧 Automatic (Balanced)</sys:String>
+    <sys:String x:Key="StrCmbAudioEnvHeadset">🎧 Headset (Instant barge-in)</sys:String>
+    <sys:String x:Key="StrCmbAudioEnvSpeakers">🔊 Speakers (Reinforced echo shield)</sys:String>
+    <sys:String x:Key="StrLblMicSens">Mic Sensitivity:</sys:String>
+    <sys:String x:Key="StrCmbMicSensAuto">✨ Automatic (Adaptive noise floor)</sys:String>
+    <sys:String x:Key="StrCmbMicSensHigh">🔊 High (Quiet / dynamic mic)</sys:String>
+    <sys:String x:Key="StrCmbMicSensNormal">⚖ Normal</sys:String>
+    <sys:String x:Key="StrCmbMicSensLow">🔇 Low (Noisy room)</sys:String>
+    <sys:String x:Key="StrChkMicNoiseFilter">🎙 Fan/rumble high-pass filter (85 Hz) + automatic voice leveling (AGC)</sys:String>
     <sys:String x:Key="StrSaveBarNote">Volume, speech rate, overlay, and voice changes apply live when you save.</sys:String>
     <sys:String x:Key="StrBtnSaveConfig">💾 Save &amp; Apply Changes</sys:String>
 </ResourceDictionary>

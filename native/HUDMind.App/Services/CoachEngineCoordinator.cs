@@ -4,6 +4,7 @@ using HUDMind.Core.Config;
 using HUDMind.Core.Engine;
 using HUDMind.Core.Models;
 using HUDMind.Core.Modules;
+using HUDMind.Core.Pipeline;
 using HUDMind.Windows;
 using HUDMind.Windows.Vision;
 
@@ -24,13 +25,15 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
     private sealed record LastMatchRecord(string MatchId, string GameId, string GameName, string Digest, int Count);
 
     private volatile ICoachEngine? _activeEngine;
+    private ClassicPttVoiceBridge? _classicPttBridge;
+    private UserConfig? _lastConfig;
     private volatile LastMatchRecord _lastMatch = new(string.Empty, string.Empty, string.Empty, string.Empty, 0);
     private int _disposed;
 
     public ICoachEngine? ActiveEngine => _activeEngine;
     public bool IsRunning => _activeEngine is { IsRunning: true };
     public bool IsPaused => _activeEngine is { IsPaused: true };
-    public bool SupportsLiveMic => _activeEngine is { SupportsLiveMic: true };
+    public bool SupportsLiveMic => _activeEngine is { SupportsLiveMic: true } || _classicPttBridge is { IsActive: true };
     public bool HasMatchHistory(bool isEn = false) =>
         !string.IsNullOrWhiteSpace(_lastMatch.Digest) || (_activeEngine?.GetMatchSessionDigest(isEn).Count > 0);
 
@@ -71,6 +74,8 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
                 return (false, false, string.Empty, string.Empty);
 
             _lastMatch = new LastMatchRecord(string.Empty, string.Empty, string.Empty, string.Empty, 0);
+            _lastConfig = config;
+            _audioMonitor.SetTargetOutputDevice(config.AudioOutputDeviceName);
 
             Action<MatchSessionSnapshot>? wrappedMatchCompleted = snap =>
             {
@@ -193,6 +198,38 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
                 throw;
             }
 
+            // Enable Push-to-Talk microphone questions in Classic Mode whenever a Groq/OpenAI Whisper key is available
+            if (liveBackend is null)
+            {
+                var sttEndpoint = WhisperSpeechToTextClient.TryResolveFromAccounts(accounts);
+                if (sttEndpoint is not null)
+                {
+                    int prevClassicPtt = 0;
+                    _classicPttBridge = new ClassicPttVoiceBridge(
+                        config,
+                        new Win32StreamingMicCapture(),
+                        new WhisperSpeechToTextClient(),
+                        sttEndpoint,
+                        isPttKeyPressed: () =>
+                        {
+                            bool held = Win32KeyStateProbe.IsPushToTalkKeyDown(config.PushToTalkKey);
+                            int prev = Interlocked.Exchange(ref prevClassicPtt, held ? 1 : 0);
+                            if (held && prev == 0 && config.EnableAudioCues && !config.IsTextOnlyMode)
+                                Win32AudioCue.Play(AudioCueKind.SoftOn);
+                            return held;
+                        },
+                        isPaused: () => _activeEngine is not { IsRunning: true } || _activeEngine.IsPaused,
+                        onTranscriptAsync: (text, ct) => _activeEngine?.SendUserTextAsync(text, ct) ?? Task.FromResult(false),
+                        overlay: overlay,
+                        onLog: onLog);
+                    _classicPttBridge.StartOrSync(config);
+                }
+                else if (config.IsMicActive)
+                {
+                    onLog("ℹ️ Modo Clásico con micrófono: agrega una API key gratis de Groq o OpenAI para hablar por Push-to-Talk (o usa Chat F7).");
+                }
+            }
+
             RegisterHotkeys(config, onMicHotkey, onLog, onQuickChatHotkey);
             return (true, fallbackToClassic, engine.EngineBadge, engine.ActiveChannelStatus);
         }
@@ -204,11 +241,25 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
 
     public void TogglePause() => _activeEngine?.TogglePause();
     public void TriggerOnDemandAnalysis() => _activeEngine?.TriggerOnDemandAnalysis();
-    public void SetCommunicationMode(string mode) => _activeEngine?.SetCommunicationMode(mode);
+    public void SetCommunicationMode(string mode)
+    {
+        _activeEngine?.SetCommunicationMode(mode);
+        if (_lastConfig is not null && _classicPttBridge is not null)
+        {
+            _lastConfig.SetCommunicationMode(mode);
+            _classicPttBridge.StartOrSync(_lastConfig);
+        }
+    }
     public Task<bool> SendUserTextAsync(string text, CancellationToken ct = default) =>
         _activeEngine?.SendUserTextAsync(text, ct) ?? Task.FromResult(false);
     public void RefreshPersona(string? reason = null) => _activeEngine?.RefreshPersona(reason);
-    public void ApplyLiveSettings(UserConfig config) => _activeEngine?.ApplyLiveSettings(config);
+    public void ApplyLiveSettings(UserConfig config)
+    {
+        _lastConfig = config;
+        _audioMonitor.SetTargetOutputDevice(config.AudioOutputDeviceName);
+        _activeEngine?.ApplyLiveSettings(config);
+        _classicPttBridge?.StartOrSync(config);
+    }
 
     public void RegisterHotkeys(UserConfig config, Action onMicHotkey, Action<string> onLog, Action? onQuickChatHotkey = null)
     {
@@ -257,6 +308,12 @@ public sealed class CoachEngineCoordinator : IAsyncDisposable
         {
             lock (_hotkeySync)
                 _hotkeys.Stop();
+            var pttBridge = _classicPttBridge;
+            _classicPttBridge = null;
+            if (pttBridge is not null)
+            {
+                try { pttBridge.Dispose(); } catch { }
+            }
             SnapshotLastMatchSession();
             var engine = _activeEngine;
             if (engine is not null)
