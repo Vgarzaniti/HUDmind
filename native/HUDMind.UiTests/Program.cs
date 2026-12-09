@@ -38,6 +38,7 @@ internal static class Program
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"[FAIL] {name}: {ex.Message}");
+                Console.WriteLine($"::error title=HUDMind.UiTests::{name}: {ex.Message.Replace("\r", " ").Replace("\n", " ")}");
                 results.Add((name, false, ex.ToString()));
                 throw;
             }

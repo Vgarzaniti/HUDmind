@@ -205,10 +205,24 @@ public static class CommunityHubDialog
         win.Content = root;
 
         using var hubClient = new GitHubCommunityHubClient();
+        using var dialogCts = new CancellationTokenSource();
+        bool dialogClosed = false;
+        win.Closed += (_, _) =>
+        {
+            dialogClosed = true;
+            try { dialogCts.Cancel(); } catch { }
+        };
         List<CommunityHubEntry> loadedEntries = BuildBundledFallbackEntries();
 
         void RenderFilteredList()
         {
+            if (dialogClosed)
+                return;
+
+            var prevSelected = lstPacks.SelectedItem as PackRowView;
+            string? prevGameId = prevSelected?.Entry.GameId;
+            string? prevPackId = prevSelected?.Entry.PackId;
+
             string filterGame = (cmbFilter.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "all";
             var installedIds = CommunityPackCodec.ListInstalledPacks(repo)
                 .Select(p => $"{p.Manifest.GameId}:{p.Manifest.PackId}")
@@ -251,7 +265,14 @@ public static class CommunityHubDialog
 
             lstPacks.ItemsSource = rows;
             if (rows.Count > 0)
-                lstPacks.SelectedIndex = 0;
+            {
+                int restoreIdx = (!string.IsNullOrWhiteSpace(prevPackId) && !string.IsNullOrWhiteSpace(prevGameId))
+                    ? rows.FindIndex(r =>
+                        string.Equals(r.Entry.GameId, prevGameId, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(r.Entry.PackId, prevPackId, StringComparison.OrdinalIgnoreCase))
+                    : -1;
+                lstPacks.SelectedIndex = restoreIdx >= 0 ? restoreIdx : 0;
+            }
         }
 
         void UpdateSelectedDetails()
@@ -295,16 +316,28 @@ public static class CommunityHubDialog
 
         async Task RefreshFromGitHubAsync()
         {
+            if (dialogClosed || dialogCts.IsCancellationRequested)
+                return;
+
             btnRefresh.IsEnabled = false;
             lblStatus.Text = isEn ? "Fetching community catalog from GitHub..." : "Consultando catálogo comunitario en GitHub...";
             try
             {
-                var (ok, catalog, err) = await hubClient.FetchCatalogAsync();
+                var (ok, catalog, err) = await hubClient.FetchCatalogAsync(dialogCts.Token);
+                if (dialogClosed || dialogCts.IsCancellationRequested)
+                    return;
+
                 if (ok && catalog.Packs.Count > 0)
                 {
                     loadedEntries = catalog.Packs;
                     foreach (var p in loadedEntries.Take(8))
-                        _ = await hubClient.EnrichVotesFromGitHubAsync(p);
+                    {
+                        if (dialogClosed || dialogCts.IsCancellationRequested)
+                            return;
+                        _ = await hubClient.EnrichVotesFromGitHubAsync(p, dialogCts.Token);
+                    }
+                    if (dialogClosed || dialogCts.IsCancellationRequested)
+                        return;
                     lblStatus.Text = isEn
                         ? $"Loaded {loadedEntries.Count} community pack(s) from GitHub."
                         : $"Se cargaron {loadedEntries.Count} pack(s) comunitarios desde GitHub.";
@@ -318,9 +351,25 @@ public static class CommunityHubDialog
                 RenderFilteredList();
                 UpdateSelectedDetails();
             }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (!dialogClosed)
+                    lblStatus.Text = isEn
+                        ? $"Offline / fallback starter catalog active ({ex.Message})."
+                        : $"Catálogo inicial local activo ({ex.Message}).";
+            }
             finally
             {
-                btnRefresh.IsEnabled = true;
+                if (!dialogClosed)
+                    btnRefresh.IsEnabled = true;
             }
         }
 
@@ -330,12 +379,14 @@ public static class CommunityHubDialog
 
         btnInstall.Click += async (_, _) =>
         {
-            if (lstPacks.SelectedItem is not PackRowView row) return;
+            if (dialogClosed || lstPacks.SelectedItem is not PackRowView row) return;
             btnInstall.IsEnabled = false;
             lblStatus.Text = isEn ? $"Verifying SHA-256 & installing '{row.Entry.Name}'..." : $"Verificando SHA-256 e instalando '{row.Entry.Name}'...";
             try
             {
-                var (ok, msg, _) = await hubClient.DownloadAndInstallAsync(row.Entry, repo);
+                var (ok, msg, _) = await hubClient.DownloadAndInstallAsync(row.Entry, repo, dialogCts.Token);
+                if (dialogClosed || dialogCts.IsCancellationRequested)
+                    return;
                 lblStatus.Text = msg;
                 if (ok)
                 {
@@ -344,9 +395,18 @@ public static class CommunityHubDialog
                     UpdateSelectedDetails();
                 }
             }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
             finally
             {
-                btnInstall.IsEnabled = true;
+                if (!dialogClosed)
+                    btnInstall.IsEnabled = true;
             }
         };
 
