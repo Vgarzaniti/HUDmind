@@ -21,7 +21,9 @@
   - `💬 Solo texto`: 100% silent, written chat + overlay only.
 - **Skill Tier / Rank, Contextual Tactical RAG, Active Role, High-Signal Continuous Watch & Measurable Leak Tracking:** adapts depth and vocabulary from *Beginner* to *Pro / GC / Radiant / Faceit 10* in English or Spanish, retrieves live playbooks and drills via **local Tactical RAG (BM25 + phase/role/rank tags + optional OpenCode Go embeddings)**, lets you pick an in-match role (`1v1`, `2v2/3v3`, `Entry`, `AWP`, `Anchor/IGL`, `Jungle`, etc.), runs by default in **Continuous Watch · High-Signal Only (`event_first`)** (silence-first background monitoring with zero timer filler during clean play, `<5 ms` deterministic local alerts, attempt-based cadence in `training`, and dead-time briefing cards), and tracks recurring habits (**Today vs Previous** in `logs/leaks.json`).
 - **Personal Local Accounts ($0 Server) + 1–2 Click AI Login:** create or switch isolated player profiles on shared PCs with a **non-repeating alphanumeric Unique ID (`HM-XXXX-XXXX-XXXX`)**, custom emoji badge, accent color, favorite game, optional **PIN lock (PBKDF2-SHA256)**, and portable **AES-256-GCM `.hudmind`** backups with **Windows double-click file association & drag-and-drop restore**; connect your AI effortlessly via **1-click OpenRouter OAuth PKCE** or the **2-click Guided Gemini Live Assistant**.
-- **Flexible Hardware Audio, System Tray & Hybrid 0% GPU Overlay:** WinMM microphone and speaker selection, RMS mic test, minimize to **System Tray (Win32 `Shell_NotifyIconW`)** with **named-pipe single-instance bring-to-front**, optional Windows startup (`--minimized`, **disabled by default**), Discord-style translucent **PerMonitorV2** click-through overlay with `WS_EX_TOPMOST` re-assert, **extensible persistent in-game HUD widgets** (*Pinned Text*, *Metric Badge*, *Checklist*, and *Status Strip* on a passive click-through Win32 layer with zero hooks or injection), **anti-feedback screen-capture exclusion (`WDA_EXCLUDEFROMCAPTURE`)** so the Vision AI never reads its own overlay, **free screen drag (`📌 Move Overlay`)**, and automatic active-monitor tracking (3 styles: *Floating Text*, *Translucent Pill*, *Tactical Card*, `0%–95%` background opacity with 0% GPU crisp shadowed text, `1–3` message mini-feed, live PTT/waveform pill, and `F7` Quick-Chat without Alt-Tab), **Companion Web HUD** over HTTP SSE (2nd screen, **0% GPU LAN QR code** with `?k=` token auth for mobile Wi-Fi, or transparent **`?mode=obs`** URL for OBS Browser Source), assisted **local RCON HUD Bridge** (`127.0.0.1`) for Exclusive Fullscreen compatibility, integrated **`📊 History`** tab (Markdown review reader + CPU leak progress bars), **3-step onboarding wizard**, automatic **"What's New" upgrade summary**, **system health diagnostics (`🩺 Diagnostics`)**, **100% live ES/EN localization** (tabs, combos, overlay & dialogs), **focus-scoped hotkey recorder**, **secret-redacted global crash guard**, saved window bounds, non-blocking toasts, turnkey `packaging/winget/` manifests, and **`📊 Resumen Partida`** post-match reviews.
+- **WCAG 2.1 AA/AAA Accessibility + Simple View for Non-Technical Players:** 1-click toggle between **✨ Simple View** (clean 3-step guided home without jargon) and **⚙ Advanced View**, **3 live-switchable contrast themes** (*Modern Dark AA*, *High Contrast Dark AAA*, *High Contrast Light AAA* + automatic Windows `SystemParameters.HighContrast` detection), **global `100%–150%` text & UI zoom** (`Ctrl + / - / 0`), visible `2.2px` keyboard focus rings, `Alt+1..5` section jumps, UI Automation `LiveRegionChanged` announcements for **Windows Narrator / NVDA / JAWS**, and optional spoken UI status feedback.
+- **Community Pack & Model Hub (`.hudpack`, `$0` GitHub-Backed):** browse, rate (`👍`/`👎`), export, share, and install `SHA-256`-verified tactical packs and optional `.onnx` models under a strict **zero executable code** policy (ISO/IEC 27034) with automatic tactical RAG merging. See [community-hub/README.en.md](community-hub/README.en.md).
+- **Flexible Hardware Audio, Opt-In GPU Mode, System Tray & Hybrid Overlay (0% GPU Default):** WinMM microphone and speaker selection, RMS mic test, **opt-in GPU Mode** (hardware WPF + 45s/15Hz ring buffer), minimize to **System Tray (Win32 `Shell_NotifyIconW`)** with **named-pipe single-instance bring-to-front**, optional Windows startup (`--minimized`, **disabled by default**), Discord-style translucent **PerMonitorV2** click-through overlay with `WS_EX_TOPMOST` re-assert, **extensible persistent in-game HUD widgets** (*Pinned Text*, *Metric Badge*, *Checklist*, and *Status Strip* on a passive click-through Win32 layer with zero hooks or injection), **anti-feedback screen-capture exclusion (`WDA_EXCLUDEFROMCAPTURE`)** so the Vision AI never reads its own overlay, **free screen drag (`📌 Move Overlay`)**, and automatic active-monitor tracking (3 styles: *Floating Text*, *Translucent Pill*, *Tactical Card*, `0%–95%` background opacity with 0% GPU crisp shadowed text, `1–3` message mini-feed, live PTT/waveform pill, and `F7` Quick-Chat without Alt-Tab), **Companion Web HUD** over HTTP SSE (2nd screen, **0% GPU LAN QR code** with `?k=` token auth for mobile Wi-Fi, or transparent **`?mode=obs`** URL for OBS Browser Source), assisted **local RCON HUD Bridge** (`127.0.0.1`) for Exclusive Fullscreen compatibility, integrated **`📊 History`** tab (Markdown review reader + 200-match trend analytics + CPU leak progress bars), **3-step onboarding wizard**, automatic **"What's New" upgrade summary**, **system health diagnostics (`🩺 Diagnostics`)**, **100% live ES/EN localization** (tabs, combos, overlay & dialogs), **focus-scoped hotkey recorder**, **secret-redacted global crash guard**, saved window bounds, non-blocking toasts, turnkey `packaging/winget/` manifests, and **`📊 Resumen Partida`** post-match reviews.
 
 ---
 
@@ -91,7 +93,7 @@ On the **[Releases](https://github.com/Vgarzaniti/HUDmind/releases/latest)** pag
 # 1. Build entire solution (0 warnings / 0 errors)
 dotnet build native\HUDMind.sln -c Release
 
-# 2. Cross-platform Core suite (66 tests) + Native Windows suite (23) + WPF UI E2E (7) + WPF smoke
+# 2. Cross-platform Core suite (80 tests) + Native Windows suite (26) + WPF UI E2E (12) + WPF smoke
 dotnet run --project native\HUDMind.Tests\HUDMind.Tests.csproj -c Release --no-build
 dotnet run --project native\HUDMind.Windows.Tests\HUDMind.Windows.Tests.csproj -c Release --no-build
 dotnet run --project native\HUDMind.UiTests\HUDMind.UiTests.csproj -c Release --no-build
@@ -138,19 +140,21 @@ You can also launch directly via [HUDMind.bat](HUDMind.bat).
 │   ├── dependabot.yml              # Monthly GitHub Actions updates
 │   └── workflows/
 │       ├── ci.yml                  # .NET 9 CI (ubuntu-latest core + windows-latest build/tests/smoke)
-│       └── release.yml             # Automated Windows x64 Release (tags v*.*.* or manual + SHA256SUMS)
+│       ├── release.yml             # Automated Windows x64 Release (tags v*.*.* or manual + SHA256SUMS)
+│       └── validate-community-packs.yml # CI schema & security validator for Community Hub .hudpack catalog
+├── community-hub/                  # Public Community Pack Hub catalog (index.json) & bilingual guides
 ├── AGENTS.md / CLAUDE.md / GEMINI.md # Instant multi-AI context (+ AGENTS.es.md / AGENTS.en.md)
 ├── .gitignore                      # Protects .env, config/*.json, custom_rules.md, logs/, bin/obj & dist/
 ├── HUDMind.bat                     # Windows launcher for the native app
 ├── native/
 │   ├── HUDMind.sln                 # .NET 9 solution
-│   ├── HUDMind.Core/               # Models, Config/SSRF/Redaction, Embedded Profiles, Updates, Wire Protocol, Engines
-│   ├── HUDMind.Windows/            # GDI Capture, WinMM Audio/Devices, WinRT Natural TTS + OneCore, GSI, OCR, InPlaceUpdater, KnownFolders
-│   ├── HUDMind.App/                # WPF UI (0% GPU), PerMonitorV2 Overlay, Win32 Tray Icon & In-Place Updater
+│   ├── HUDMind.Core/               # Models, Config/SSRF/Redaction, Pro Modules, RAG/SIMD, Community Hub, WCAG, Updates, Engines
+│   ├── HUDMind.Windows/            # GDI Capture, Local HUD Vision, CWE-78 Sidecars, WinMM Audio, WinRT TTS/OCR, GSI, IPC, InPlaceUpdater
+│   ├── HUDMind.App/                # WPF UI (0% GPU default / opt-in GPU, Simple View, WCAG AA/AAA), Overlay + Widgets, Community Hub
 │   ├── HUDMind.Packer/             # Build-time AES-256-GCM vault compiler (Profiles + ProtectedAssets -> Vault.bin)
-│   ├── HUDMind.Tests/              # Cross-platform Core test suite (66 tests)
-│   ├── HUDMind.Windows.Tests/      # Win32, WASAPI, GSI, RCON bridge, WS, TLS, DPAPI, IPC, Updater, Diagnostics, Startup, Audio & KnownFolders test suite (23 tests)
-│   └── HUDMind.UiTests/            # Live WPF UI Automation E2E test suite on isolated HUDMind.Native.exe (7 tests)
+│   ├── HUDMind.Tests/              # Cross-platform Core test suite (80 tests)
+│   ├── HUDMind.Windows.Tests/      # Win32, Local Vision, Sidecars, WASAPI, GSI, RCON, WS, TLS, DPAPI, IPC, Updater & Audio (26 tests)
+│   └── HUDMind.UiTests/            # Live WPF UI Automation E2E test suite on isolated HUDMind.Native.exe (12 tests)
 ├── packaging/winget/               # Ready-to-submit WinGet 1.6 package manifests
 ├── profiles/                       # Game profiles and tactical prompts
 ├── docs/                           # Bilingual technical documentation (*.es.md and *.en.md)
