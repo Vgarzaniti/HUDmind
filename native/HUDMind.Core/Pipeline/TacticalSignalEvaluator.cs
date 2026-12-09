@@ -17,7 +17,8 @@ public sealed record TacticalEvaluation(
     string InstantLocalAlert = "",
     UrgencyLevel InstantAlertUrgency = UrgencyLevel.Medium,
     string BriefingNote = "",
-    string LeakCategoryKey = ""
+    string LeakCategoryKey = "",
+    bool TriggerGoalReplayReview = false
 )
 {
     public static TacticalEvaluation Neutral { get; } = new(
@@ -54,6 +55,7 @@ public sealed class TacticalSignalTracker
     private string _lastAlertKey = string.Empty;
     private string _lastBriefingKey = string.Empty;
     private bool _wasLowResource;
+    private bool _inGoalReplay;
 
     public void Reset(string? gameId = null)
     {
@@ -76,6 +78,7 @@ public sealed class TacticalSignalTracker
             _lastAlertKey = string.Empty;
             _lastBriefingKey = string.Empty;
             _wasLowResource = false;
+            _inGoalReplay = false;
         }
     }
 
@@ -109,7 +112,8 @@ public sealed class TacticalSignalTracker
                 LastDeathClockMins = _lastDeathClockMins,
                 LastAlertKey = _lastAlertKey,
                 LastBriefingKey = _lastBriefingKey,
-                WasLowResource = _wasLowResource
+                WasLowResource = _wasLowResource,
+                InGoalReplay = _inGoalReplay
             };
 
             var res = fn(state);
@@ -130,6 +134,7 @@ public sealed class TacticalSignalTracker
             _lastAlertKey = state.LastAlertKey;
             _lastBriefingKey = state.LastBriefingKey;
             _wasLowResource = state.WasLowResource;
+            _inGoalReplay = state.InGoalReplay;
             return res;
         }
     }
@@ -152,6 +157,7 @@ public sealed class TacticalSignalTracker
         public string LastAlertKey = string.Empty;
         public string LastBriefingKey = string.Empty;
         public bool WasLowResource;
+        public bool InGoalReplay;
 
         public string EmitAlertOnce(string key, string message)
         {
@@ -655,7 +661,9 @@ public static partial class TacticalSignalEvaluator
             {
                 s.MatchActiveSeen = true;
                 s.MatchEndEmittedForCurrentRun = false;
-                string repBrief = s.EmitBriefingOnce($"ws_replay_{s.LastGoalMarker}", isEn ? "Goal replay — align kickoff role" : "Replay de gol — alineá rol de kickoff");
+                bool enteredReplay = !s.InGoalReplay;
+                s.InGoalReplay = true;
+                string repBrief = s.EmitBriefingOnce($"ws_replay_{s.LastGoalMarker}_{enteredReplay}", isEn ? "Goal replay — align kickoff role" : "Replay de gol — alineá rol de kickoff");
                 return new TacticalEvaluation(
                     "REPLAY_GOAL",
                     ShouldSilence: true,
@@ -664,9 +672,11 @@ public static partial class TacticalSignalEvaluator
                     MatchEnded: false,
                     CooldownMultiplier: 1.35,
                     DeterministicFact: isEn ? "Replay active" : "Replay activo",
-                    BriefingNote: repBrief);
+                    BriefingNote: repBrief,
+                    TriggerGoalReplayReview: enteredReplay);
             }
 
+            s.InGoalReplay = false;
             s.MatchActiveSeen = true;
             s.MatchEndEmittedForCurrentRun = false;
 
@@ -735,6 +745,7 @@ public static partial class TacticalSignalEvaluator
             {
                 bool newGoal = !string.Equals(s.LastGoalMarker, text, StringComparison.Ordinal);
                 s.LastGoalMarker = text;
+                s.InGoalReplay = true;
                 string rlFact = isEn ? "Goal replay — prep next kickoff role" : "Replay de gol — prepará tu rol para el saque";
                 string rlBrief = newGoal ? s.EmitBriefingOnce($"rl_goal_{text}", rlFact) : string.Empty;
                 return new TacticalEvaluation(
@@ -745,7 +756,35 @@ public static partial class TacticalSignalEvaluator
                     MatchEnded: false,
                     CooldownMultiplier: newGoal ? 1.25 : 1.0,
                     DeterministicFact: rlFact,
-                    BriefingNote: rlBrief);
+                    BriefingNote: rlBrief,
+                    TriggerGoalReplayReview: newGoal);
+            }
+
+            s.InGoalReplay = false;
+            if (text.Contains("Freeplay", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("Free Play", StringComparison.OrdinalIgnoreCase))
+            {
+                return new TacticalEvaluation(
+                    "FREEPLAY",
+                    ShouldSilence: false,
+                    ShouldDelayNonUrgent: false,
+                    TriggerImmediate: false,
+                    MatchEnded: false,
+                    CooldownMultiplier: 1.0,
+                    DeterministicFact: isEn ? "Rocket League Freeplay active" : "Rocket League Freeplay activo");
+            }
+
+            if (text.Contains("Entrenamiento", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("Training", StringComparison.OrdinalIgnoreCase))
+            {
+                return new TacticalEvaluation(
+                    "TRAINING",
+                    ShouldSilence: false,
+                    ShouldDelayNonUrgent: false,
+                    TriggerImmediate: false,
+                    MatchEnded: false,
+                    CooldownMultiplier: 1.0,
+                    DeterministicFact: isEn ? "Rocket League Training active" : "Rocket League Entrenamiento activo");
             }
 
             return TacticalEvaluation.Neutral;

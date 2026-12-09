@@ -65,8 +65,9 @@ public sealed class Win32StreamingPcmPlayer : IStreamingPcmPlayer
     private bool _streamEmittedAudio;
     private bool _disposed;
 
-    private static readonly long EchoHangoverTicks = (long)(0.48 * Stopwatch.Frequency);
+    private static readonly long DefaultEchoHangoverTicks = (long)(0.48 * Stopwatch.Frequency);
     private static readonly long IdleReprimeGapTicks = (long)(0.95 * Stopwatch.Frequency);
+    private long _echoHangoverTicks = DefaultEchoHangoverTicks;
 
     public Win32StreamingPcmPlayer() : this(null, false) { }
 
@@ -88,8 +89,14 @@ public sealed class Win32StreamingPcmPlayer : IStreamingPcmPlayer
         }
     }
 
+    public void SetEchoHangoverMs(int hangoverMs)
+    {
+        int clampedMs = Math.Clamp(hangoverMs, 60, 900);
+        Volatile.Write(ref _echoHangoverTicks, (long)((clampedMs / 1000.0) * Stopwatch.Frequency));
+    }
+
     /// <summary>
-    /// True while audio is audibly playing PLUS 480ms acoustic echo hangover for Live AEC mic shielding.
+    /// True while audio is audibly playing PLUS configurable acoustic echo hangover (120–560ms) for Live AEC mic shielding.
     /// </summary>
     public bool IsPlayingAudio
     {
@@ -98,7 +105,8 @@ public sealed class Win32StreamingPcmPlayer : IStreamingPcmPlayer
             if (Volatile.Read(ref _volume) <= 0.01)
                 return false;
             long endTick = Volatile.Read(ref _playbackEndsAtTick);
-            return endTick > 0 && Stopwatch.GetTimestamp() < endTick + EchoHangoverTicks;
+            long hangover = Volatile.Read(ref _echoHangoverTicks);
+            return endTick > 0 && Stopwatch.GetTimestamp() < endTick + hangover;
         }
     }
 

@@ -42,6 +42,7 @@ public sealed class SingleInstancePipeServer : IDisposable
                 bytes = bytes[..1024];
             client.Write(bytes, 0, bytes.Length);
             client.Flush();
+            try { client.WaitForPipeDrain(); } catch { }
             return true;
         }
         catch
@@ -53,37 +54,56 @@ public sealed class SingleInstancePipeServer : IDisposable
     private async Task ListenLoopAsync()
     {
         var buffer = new byte[1024];
-        while (!_cts.IsCancellationRequested && !_disposed)
+        NamedPipeServerStream? server = null;
+        try
         {
-            NamedPipeServerStream? server = null;
-            try
+            while (!_cts.IsCancellationRequested && !_disposed)
             {
-                server = CreateCurrentUserSecuredServer();
-                await server.WaitForConnectionAsync(_cts.Token).ConfigureAwait(false);
-                int read = await server.ReadAsync(buffer.AsMemory(0, buffer.Length), _cts.Token).ConfigureAwait(false);
-                if (read > 0)
+                try
                 {
-                    var cmd = Encoding.UTF8.GetString(buffer, 0, read).Trim();
-                    if (!string.IsNullOrEmpty(cmd))
+                    server ??= CreateCurrentUserSecuredServer();
+                    await server.WaitForConnectionAsync(_cts.Token).ConfigureAwait(false);
+
+                    int totalRead = 0;
+                    while (totalRead < buffer.Length)
                     {
-                        try { _onCommand(cmd); } catch { }
+                        int n = await server.ReadAsync(buffer.AsMemory(totalRead, buffer.Length - totalRead), _cts.Token).ConfigureAwait(false);
+                        if (n <= 0)
+                            break;
+                        totalRead += n;
+                        if (Array.IndexOf(buffer, (byte)'\n', totalRead - n, n) >= 0)
+                            break;
                     }
+
+                    if (totalRead > 0)
+                    {
+                        var cmd = Encoding.UTF8.GetString(buffer, 0, totalRead).Trim();
+                        if (!string.IsNullOrEmpty(cmd))
+                        {
+                            try { _onCommand(cmd); } catch { }
+                        }
+                    }
+
+                    if (server.IsConnected)
+                        server.Disconnect();
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch
+                {
+                    try { server?.Dispose(); } catch { }
+                    server = null;
+                    if (_cts.IsCancellationRequested || _disposed)
+                        break;
+                    try { await Task.Delay(120, _cts.Token).ConfigureAwait(false); } catch { break; }
                 }
             }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch
-            {
-                if (_cts.IsCancellationRequested || _disposed)
-                    break;
-                try { await Task.Delay(120, _cts.Token).ConfigureAwait(false); } catch { break; }
-            }
-            finally
-            {
-                try { server?.Dispose(); } catch { }
-            }
+        }
+        finally
+        {
+            try { server?.Dispose(); } catch { }
         }
     }
 

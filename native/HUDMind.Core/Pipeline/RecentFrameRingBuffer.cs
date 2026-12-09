@@ -178,6 +178,129 @@ public sealed class RecentFrameRingBuffer
     }
 
     /// <summary>
+    /// Extracts chronological frames strictly BEFORE an event (e.g. a Rocket League goal explosion)
+    /// across <c>[eventUtc - lookbackStartSeconds, eventUtc - lookbackEndSeconds]</c> so Goal-Replay
+    /// coaching analyzes the actual positioning/rotation play rather than the replay camera.
+    /// </summary>
+    public List<TemporalFrameSample> SnapshotPreEventWindow(
+        DateTimeOffset eventUtc,
+        double lookbackStartSeconds = 7.5,
+        double lookbackEndSeconds = 1.0,
+        int maxCount = 5)
+    {
+        lock (_sync)
+        {
+            if (_frames.Count == 0 && _macroFrames.Count == 0)
+                return [];
+
+            double startSec = Math.Max(1.5, lookbackStartSeconds);
+            double endSec = Math.Clamp(lookbackEndSeconds, 0.0, startSec - 0.5);
+            var minUtc = eventUtc.AddSeconds(-startSec);
+            var maxUtc = eventUtc.AddSeconds(-endSec);
+            int boundedMax = Math.Clamp(maxCount, 1, Math.Max(_maxFrames, _macroMaxFrames));
+
+            var all = CollectMergedInRangeLocked(minUtc, eventUtc);
+            if (all.Count == 0)
+                return [];
+
+            var preWindow = all.Where(f => f.CapturedAtUtc <= maxUtc).ToList();
+            if (preWindow.Count >= 2)
+                return SelectEvenlySpacedWithTail(preWindow, boundedMax);
+
+            // Graceful fallback if buffer is young (e.g., kickoff goal right after start):
+            // drop only the newest frame if multiple exist, otherwise return what we have.
+            if (all.Count > 1 && preWindow.Count == 0)
+                return SelectEvenlySpacedWithTail(all.GetRange(0, all.Count - 1), boundedMax);
+
+            return SelectEvenlySpacedWithTail(all, boundedMax);
+        }
+    }
+
+    /// <summary>
+    /// Builds a multi-frame pre-event clip payload without recording the current replay-camera frame
+    /// into the ring buffer, preserving the pre-goal positioning sequence cleanly.
+    /// </summary>
+    public TemporalVisualPayload BuildPreEventClipPayload(
+        ITemporalStoryboardComposer? composer,
+        DateTimeOffset eventUtc,
+        CapturedFrameData? fallbackFrame,
+        int maxFrames = 5,
+        double lookbackStartSeconds = 7.5,
+        double lookbackEndSeconds = 1.0,
+        int jpegQuality = 82,
+        bool isEn = false)
+    {
+        int boundedMax = Math.Clamp(maxFrames, 1, 6);
+        var seq = SnapshotPreEventWindow(eventUtc, lookbackStartSeconds, lookbackEndSeconds, boundedMax);
+
+        if (seq.Count == 0)
+        {
+            var fallback = fallbackFrame is { JpegBytes.Length: > 0 }
+                ? new TemporalFrameSample(fallbackFrame.JpegBytes, fallbackFrame.CapturedAtUtc, fallbackFrame.PerceptualHash)
+                : LatestSample;
+            if (fallback is null || fallback.JpegBytes is not { Length: > 0 })
+                return new TemporalVisualPayload([], null, 0, string.Empty);
+            return new TemporalVisualPayload([fallback], fallback.JpegBytes, 1, string.Empty);
+        }
+
+        if (seq.Count == 1)
+            return new TemporalVisualPayload(seq, seq[0].JpegBytes, 1, FormatPreEventNote(seq, eventUtc, isEn));
+
+        byte[]? storyboard = null;
+        if (composer is not null)
+        {
+            int targetW = seq.Count >= 5 ? 1620 : 1440;
+            int targetH = seq.Count >= 5 ? 720 : (seq.Count >= 3 ? 810 : 405);
+            storyboard = composer.ComposeSequenceJpeg(seq, targetW, targetH, Math.Clamp(jpegQuality, 70, 92));
+        }
+
+        string seqNote = FormatPreEventNote(seq, eventUtc, isEn);
+        return new TemporalVisualPayload(seq, storyboard, seq.Count, seqNote);
+    }
+
+    public static string FormatPreEventNote(IReadOnlyList<TemporalFrameSample> frames, DateTimeOffset eventUtc, bool isEn)
+    {
+        if (frames.Count == 0)
+            return string.Empty;
+
+        var sb = new StringBuilder(128);
+        sb.Append(isEn
+            ? $"[Pre-goal replay clip: {frames.Count} frames BEFORE goal "
+            : $"[Clip pre-gol: {frames.Count} cuadros ANTES del gol ");
+        for (int i = 0; i < frames.Count; i++)
+        {
+            if (i > 0) sb.Append(" -> ");
+            double secBefore = Math.Max(0.1, (eventUtc - frames[i].CapturedAtUtc).TotalSeconds);
+            sb.Append('[').Append(i + 1).Append(":-").Append(secBefore.ToString("0.0", CultureInfo.InvariantCulture)).Append("s]");
+        }
+        sb.Append(']');
+        return sb.ToString();
+    }
+
+    private List<TemporalFrameSample> CollectMergedInRangeLocked(DateTimeOffset minUtc, DateTimeOffset maxUtc)
+    {
+        var merged = new List<TemporalFrameSample>(_macroFrames.Count + _frames.Count);
+        foreach (var f in _frames)
+        {
+            if (f.CapturedAtUtc >= minUtc && f.CapturedAtUtc <= maxUtc)
+                merged.Add(f);
+        }
+
+        foreach (var m in _macroFrames)
+        {
+            if (m.CapturedAtUtc < minUtc || m.CapturedAtUtc > maxUtc)
+                continue;
+            bool dupNear = merged.Any(existing =>
+                Math.Abs((existing.CapturedAtUtc - m.CapturedAtUtc).TotalMilliseconds) < 85.0);
+            if (!dupNear)
+                merged.Add(m);
+        }
+
+        merged.Sort(static (a, b) => a.CapturedAtUtc.CompareTo(b.CapturedAtUtc));
+        return merged;
+    }
+
+    /// <summary>
     /// Builds a visual clip payload from the latest OBS-buffer sample (or explicitly passed frame),
     /// combining macro context and micro trajectory keyframes cleanly.
     /// </summary>

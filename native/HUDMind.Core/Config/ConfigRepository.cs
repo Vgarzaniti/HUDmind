@@ -596,9 +596,14 @@ public sealed partial class ConfigRepository
                 var bestSysPrompt = embeddedSysPrompt.Length > diskSysPrompt.Length ? embeddedSysPrompt : diskSysPrompt;
                 var tacticalSummary = CompactTacticalSummaryText(bestSysPrompt, manifest.Notes);
 
-                var diskKb = ReadBoundedText(Path.Combine(fullDir, "knowledge_base.md"), 7500);
-                var embeddedKb = ReadEmbeddedDefaultProfileText(manifest.GameId, "knowledge_base.md", 7500);
+                var diskKb = ReadBoundedText(Path.Combine(fullDir, "knowledge_base.md"), 16000);
+                var embeddedKb = ReadEmbeddedDefaultProfileText(manifest.GameId, "knowledge_base.md", 16000);
                 var knowledgeGuide = embeddedKb.Length > diskKb.Length ? embeddedKb : diskKb;
+
+                // Append installed declarative community packs' knowledge bases (sanitized & bounded)
+                var communityKb = LoadInstalledCommunityKnowledge(fullDir);
+                if (!string.IsNullOrWhiteSpace(communityKb))
+                    knowledgeGuide = string.IsNullOrWhiteSpace(knowledgeGuide) ? communityKb : $"{knowledgeGuide}\n\n{communityKb}";
 
                 result.Add(new GameProfile
                 {
@@ -616,6 +621,45 @@ public sealed partial class ConfigRepository
         }
 
         return result;
+    }
+
+    private string LoadInstalledCommunityKnowledge(string profileDir)
+    {
+        try
+        {
+            var packsRoot = Path.Combine(profileDir, "community_packs");
+            if (!Directory.Exists(packsRoot))
+                return string.Empty;
+            var rootInfo = new DirectoryInfo(packsRoot);
+            if ((rootInfo.Attributes & FileAttributes.ReparsePoint) != 0)
+                return string.Empty;
+
+            var sb = new StringBuilder(1024);
+            int loadedPacks = 0;
+            foreach (var packDir in Directory.EnumerateDirectories(packsRoot).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            {
+                if (loadedPacks >= 4 || sb.Length >= 6000)
+                    break;
+                var pdInfo = new DirectoryInfo(packDir);
+                if ((pdInfo.Attributes & FileAttributes.ReparsePoint) != 0)
+                    continue;
+                var kbPath = Path.Combine(packDir, "knowledge_base.md");
+                if (!File.Exists(kbPath))
+                    continue;
+                var raw = ReadBoundedText(kbPath, 2000);
+                var safe = _safety.SanitizeInstructionMarkdown(raw);
+                if (string.IsNullOrWhiteSpace(safe))
+                    continue;
+                if (sb.Length > 0) sb.Append("\n\n");
+                sb.Append(safe);
+                loadedPacks++;
+            }
+            return sb.ToString();
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     public static GameProfile CreateUniversalProfile(

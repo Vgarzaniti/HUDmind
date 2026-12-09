@@ -77,9 +77,15 @@ public sealed class ProviderAccount
             if (prov is "pollinations" or "airforce" && string.IsNullOrWhiteSpace(ApiKey))
                 return false;
 
-            // Explicit text-only exclusions (even on OpenAI/xAI/Gemini/OpenRouter vendors)
+            // Explicit text-only exclusions (even on OpenAI/xAI/Gemini/OpenRouter/OpenCode Go vendors)
             if (m.Contains("o1-mini") || m.Contains("o3-mini") || m.Contains("gpt-3.5") ||
                 m.Contains("gemma-2") || m.Contains("deepseek-r1") || m.Contains("deepseek-chat") ||
+                m.Contains("deepseek-v4-pro") ||
+                (m.Contains("glm-5.3") && !m.Contains("flash")) ||
+                m == "hy3" || m.EndsWith("/hy3", StringComparison.Ordinal) ||
+                m.Contains("hy4-preview") ||
+                m.Contains("iceman-contributor") || m.Contains("beam-contributor") ||
+                m.Contains("embedding") ||
                 m.Contains("mistral-7b") || m.Contains("open-mistral-nemo") ||
                 m.Contains("grok-2-1212") || m.Contains("grok-3-mini") ||
                 ((m.Contains("grok-2") || m.Contains("grok-3")) && !m.Contains("vision") && m.Contains("-text")) ||
@@ -91,14 +97,21 @@ public sealed class ProviderAccount
 
             if (m.Contains("vision") || m.Contains("-vl") || m.Contains("vl-") || m.Contains("pixtral") ||
                 m.Contains("gemma-3") || m.Contains("gemma3") || m.Contains("gemini") ||
-                m.Contains("claude-3") || m.Contains("claude-4") || m.Contains("claude-sonnet-4") ||
-                m.Contains("claude-opus-4") || m.Contains("claude-haiku-4") ||
-                m.Contains("gpt-4o") || m.Contains("gpt-4.1") || m.Contains("gpt-5") ||
+                m.Contains("claude-3") || m.Contains("claude-4") || m.Contains("claude-5") ||
+                m.Contains("claude-sonnet-4") || m.Contains("claude-opus-4") || m.Contains("claude-haiku-4") ||
+                m.Contains("claude-sonnet-5") || m.Contains("claude-opus-5") || m.Contains("claude-haiku-5") ||
+                m.Contains("gpt-4o") || m.Contains("gpt-4.1") || m.Contains("gpt-5") || m.Contains("gpt-6") ||
                 m.StartsWith("o1", StringComparison.Ordinal) || m.StartsWith("o3", StringComparison.Ordinal) || m.StartsWith("o4", StringComparison.Ordinal) ||
                 m.Contains("/o1", StringComparison.Ordinal) || m.Contains("/o3", StringComparison.Ordinal) || m.Contains("/o4", StringComparison.Ordinal) ||
                 m.Contains("llama-4") || m.Contains("scout") || m.Contains("maverick") ||
                 m.Contains("llama-3.2-11b") || m.Contains("llama-3.2-90b") ||
                 m.Contains("grok-4") || m.Contains("grok-2-vision") ||
+                m.Contains("hy4-flash") || m == "hy4" || m.EndsWith("/hy4", StringComparison.Ordinal) ||
+                m.Contains("deepseek-v4.1-flash") || m.Contains("glm-5.3-flash") || m.Contains("glm-5.4") ||
+                m.Contains("mimo-v2.6") || m.Contains("kimi-k3") ||
+                m.Contains("minimax-m3") || m.Contains("minimax-m4") ||
+                m.Contains("qwen3.7") || m.Contains("qwen3.8") || m.Contains("qwen4") ||
+                m.Contains("longcat-2.5") || m.Contains("step-5") || m.Contains("muse-spark") || m.Contains("subq-savant") ||
                 m.Contains("qvq") || m.Contains("molmo") || m.Contains("internvl") ||
                 m.Contains("mistral-small-3") || m.Contains("nova-lite") || m.Contains("nova-pro") || m.Contains("paligemma"))
             {
@@ -317,6 +330,15 @@ public sealed class UserConfig
     [JsonPropertyName("overlay_follow_active_monitor")]
     public bool OverlayFollowActiveMonitor { get; set; } = true;
 
+    [JsonPropertyName("overlay_exclude_from_capture")]
+    public bool OverlayExcludeFromCapture { get; set; } = true;
+
+    [JsonPropertyName("show_pinned_hud_widgets")]
+    public bool ShowPinnedHudWidgets { get; set; } = true;
+
+    [JsonPropertyName("overlay_widgets")]
+    public List<OverlayHudWidget> OverlayWidgets { get; set; } = [];
+
     [JsonPropertyName("enable_companion_hud")]
     public bool EnableCompanionHud { get; set; }
 
@@ -405,6 +427,39 @@ public sealed class UserConfig
     [JsonPropertyName("last_seen_app_version")]
     public string LastSeenAppVersion { get; set; } = string.Empty;
 
+    [JsonPropertyName("enable_gpu_acceleration")]
+    public bool EnableGpuAcceleration { get; set; } = false;
+
+    [JsonPropertyName("enable_local_hud_vision")]
+    public bool EnableLocalHudVision { get; set; } = true;
+
+    [JsonPropertyName("preferred_aoe2_build_order")]
+    public string PreferredAoe2BuildOrder { get; set; } = "auto";
+
+    [JsonPropertyName("external_tools_directory")]
+    public string ExternalToolsDirectory { get; set; } = string.Empty;
+
+    [JsonPropertyName("ui_theme_mode")]
+    public string UiThemeMode { get; set; } = "modern_dark"; // modern_dark | high_contrast_dark | high_contrast_light
+
+    [JsonPropertyName("ui_font_scale")]
+    public double UiFontScale { get; set; } = 1.0; // 1.0 .. 1.5
+
+    [JsonPropertyName("simple_ui_mode")]
+    public bool SimpleUiMode { get; set; } = true;
+
+    [JsonPropertyName("speak_ui_announcements")]
+    public bool SpeakUiAnnouncements { get; set; } = false;
+
+    [JsonPropertyName("audio_environment_mode")]
+    public string AudioEnvironmentMode { get; set; } = "auto"; // auto | headset | speakers
+
+    [JsonPropertyName("mic_sensitivity")]
+    public string MicSensitivity { get; set; } = "auto"; // auto | high | normal | low
+
+    [JsonPropertyName("enable_mic_noise_filter")]
+    public bool EnableMicNoiseFilter { get; set; } = true;
+
     [JsonIgnore]
     public string PreviousMatchFocus { get; set; } = string.Empty;
 
@@ -419,6 +474,9 @@ public sealed class UserConfig
 
     [JsonIgnore]
     public string RuntimeLeakFocus { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public string RuntimeTrendSummary { get; set; } = string.Empty;
 
     /// <summary>
     /// Synchronizes mutable runtime preferences when a caller provides a separate UserConfig instance.
@@ -454,6 +512,9 @@ public sealed class UserConfig
         OverlayStyle = source.OverlayStyle;
         OverlayMaxMessages = source.OverlayMaxMessages;
         OverlayFollowActiveMonitor = source.OverlayFollowActiveMonitor;
+        OverlayExcludeFromCapture = source.OverlayExcludeFromCapture;
+        ShowPinnedHudWidgets = source.ShowPinnedHudWidgets;
+        OverlayWidgets = (source.OverlayWidgets ?? []).Where(w => w is not null).Select(w => w.Clone()).ToList();
         OverlayCustomLeft = source.OverlayCustomLeft;
         OverlayCustomTop = source.OverlayCustomTop;
         WindowLeft = source.WindowLeft;
@@ -462,6 +523,18 @@ public sealed class UserConfig
         WindowHeight = source.WindowHeight;
         WindowMaximized = source.WindowMaximized;
         LastSeenAppVersion = source.LastSeenAppVersion;
+        EnableGpuAcceleration = source.EnableGpuAcceleration;
+        EnableLocalHudVision = source.EnableLocalHudVision;
+        PreferredAoe2BuildOrder = string.IsNullOrWhiteSpace(source.PreferredAoe2BuildOrder) ? "auto" : source.PreferredAoe2BuildOrder.Trim();
+        ExternalToolsDirectory = (source.ExternalToolsDirectory ?? string.Empty).Trim();
+        UiThemeMode = NormalizeUiThemeMode(source.UiThemeMode);
+        UiFontScale = Math.Clamp(source.UiFontScale <= 0 ? 1.0 : source.UiFontScale, 1.0, 1.5);
+        SimpleUiMode = source.SimpleUiMode;
+        SpeakUiAnnouncements = source.SpeakUiAnnouncements;
+        AudioEnvironmentMode = NormalizeAudioEnvironmentMode(source.AudioEnvironmentMode);
+        MicSensitivity = NormalizeMicSensitivity(source.MicSensitivity);
+        EnableMicNoiseFilter = source.EnableMicNoiseFilter;
+        RuntimeTrendSummary = source.RuntimeTrendSummary;
         HasCompletedOnboarding = source.HasCompletedOnboarding;
         HotkeyTogglePause = source.HotkeyTogglePause;
         HotkeyAnalyzeNow = source.HotkeyAnalyzeNow;
@@ -493,6 +566,31 @@ public sealed class UserConfig
         SetCommunicationMode(source.CommunicationMode);
     }
 
+    public static string NormalizeUiThemeMode(string? mode) =>
+        (mode ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "high_contrast_dark" or "hc_dark" => "high_contrast_dark",
+            "high_contrast_light" or "hc_light" => "high_contrast_light",
+            _ => "modern_dark"
+        };
+
+    public static string NormalizeAudioEnvironmentMode(string? mode) =>
+        (mode ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "headset" or "headphones" => "headset",
+            "speakers" or "speaker" => "speakers",
+            _ => "auto"
+        };
+
+    public static string NormalizeMicSensitivity(string? mode) =>
+        (mode ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "high" => "high",
+            "normal" or "medium" => "normal",
+            "low" => "low",
+            _ => "auto"
+        };
+
     /// <summary>
     /// Restores UI, overlay, voice, hotkey, and capture preferences to factory defaults
     /// while preserving account onboarding completion status and runtime context strings.
@@ -505,7 +603,9 @@ public sealed class UserConfig
         string soul = CoachSoulSummary;
         string profile = PlayerProfileSummary;
         string leakFocus = RuntimeLeakFocus;
+        string trendSummary = RuntimeTrendSummary;
         bool tiltRisk = RuntimeTiltRisk;
+        var preservedWidgets = (OverlayWidgets ?? []).Where(w => w is not null).Select(w => w.Clone()).ToList();
 
         var defaults = new UserConfig
         {
@@ -515,7 +615,9 @@ public sealed class UserConfig
             CoachSoulSummary = soul,
             PlayerProfileSummary = profile,
             RuntimeLeakFocus = leakFocus,
-            RuntimeTiltRisk = tiltRisk
+            RuntimeTrendSummary = trendSummary,
+            RuntimeTiltRisk = tiltRisk,
+            OverlayWidgets = preservedWidgets
         };
         UseLiveConversational = defaults.UseLiveConversational;
         CopyRuntimePreferencesFrom(defaults);
@@ -616,7 +718,9 @@ public sealed record CapturedFrameData(
     string SpatialTelemetry = "",
     double? TargetCooldownSeconds = null,
     long SessionEpoch = 0,
-    double SparseLumaDelta = -1.0
+    double SparseLumaDelta = -1.0,
+    bool IsGoalReplayReview = false,
+    Modules.PreEventReviewRequest? PreEventReview = null
 );
 
 public sealed record HudSensorSnapshot(

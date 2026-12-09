@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -9,8 +11,10 @@ using HUDMind.Core.Config;
 using HUDMind.Core.Engine;
 using HUDMind.Core.Models;
 using HUDMind.Windows;
+using HUDMind.Windows.Analytics;
 using HUDMind.Windows.Overlay;
 using HUDMind.Windows.Security;
+using HUDMind.Windows.Vision;
 
 int passed = 0;
 int failed = 0;
@@ -926,6 +930,237 @@ await RunTest("W23. InPlaceUpdaterLauncher validates local paths & builds CWE-78
     {
         try { Directory.Delete(Path.GetDirectoryName(tmpDir)!, recursive: true); } catch { }
     }
+    return Task.CompletedTask;
+});
+
+// W24: LocalHudVisionAnalyzer RL boost gauge pixel sampler, ExternalReplaySidecarRunner CWE-78 safety & GPU Diagnostics
+await RunTest("W24. LocalHudVisionAnalyzer pixel boost gauge, ExternalReplaySidecarRunner CWE-78 guards & GPU diagnostics", async () =>
+{
+    var vision = new LocalHudVisionAnalyzer();
+
+    // 1) Synthetic 1280x720 Rocket League boost gauge at ~50% fill -> must estimate accurately without BakkesMod
+    using (var rlBmp = new Bitmap(1280, 720, PixelFormat.Format24bppRgb))
+    {
+        using (var g = Graphics.FromImage(rlBmp))
+        {
+            g.Clear(Color.FromArgb(40, 80, 50)); // field green background
+            double cx = 1280 * 0.892;
+            double cy = 720 * 0.840;
+            double r = 720 * 0.072;
+            for (int i = 0; i < 36; i++)
+            {
+                double rad = (140.0 + 260.0 * i / 35.0) * (Math.PI / 180.0);
+                float px = (float)(cx + Math.Cos(rad) * r);
+                float py = (float)(cy + Math.Sin(rad) * r);
+                using var brush = new SolidBrush(i < 18 ? Color.FromArgb(255, 165, 20) : Color.FromArgb(25, 25, 28));
+                g.FillEllipse(brush, px - 5, py - 5, 10, 10);
+            }
+        }
+        var reading = vision.AnalyzeBitmap("rocket_league", rlBmp);
+        Assert(reading.StartsWith("LOCAL_WS_TELEMETRY: Resource=", StringComparison.Ordinal) &&
+               reading.Contains("Source=PixelVision", StringComparison.Ordinal),
+            $"Expected PixelVision RL boost reading, got: '{reading}'");
+        var pctStr = reading.Split("Resource=")[1].Split('%')[0];
+        int pct = int.Parse(pctStr);
+        Assert(pct is >= 42 and <= 60, $"Expected ~50% boost estimate on half-filled gauge, got {pct}%");
+    }
+
+    // 2) Uniform bright menu screen must be rejected with ZERO false positives
+    using (var menuBmp = new Bitmap(1280, 720, PixelFormat.Format24bppRgb))
+    {
+        using (var g = Graphics.FromImage(menuBmp))
+            g.Clear(Color.FromArgb(220, 230, 245));
+        var menuReading = vision.AnalyzeBitmap("rocket_league", menuBmp);
+        Assert(string.IsNullOrEmpty(menuReading), $"Menu screen must not emit bogus boost reading, got '{menuReading}'");
+    }
+
+    // 3) ExternalReplaySidecarRunner CWE-78 path guards + JSON metric extraction
+    Assert(!ExternalReplaySidecarRunner.IsSafeLocalDirectory(@"\\evil-server\share\tools"), "UNC tools path must be blocked");
+    Assert(!ExternalReplaySidecarRunner.IsSafeLocalDirectory("relative\\tools"), "Relative tools path must be blocked");
+    Assert(!ExternalReplaySidecarRunner.IsSafeLocalReplayFile(@"C:\Windows\System32\cmd.exe"), "Non-replay executable path must be rejected");
+
+    var emptyDir = Path.Combine(Path.GetTempPath(), $"hudmind-tools-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(emptyDir);
+    try
+    {
+        var runner = new ExternalReplaySidecarRunner(emptyDir);
+        Assert(runner.ResolveToolExecutable("rocket_league") is null, "Missing sidecar exe must return null cleanly");
+        var extracted = ExternalReplaySidecarRunner.TryExtractFlatNumericMetrics("""{"stats":{"avg_speed":1520.5,"supersonic_pct":18.2,"zero_boost_sec":24.0}}""");
+        Assert(extracted is not null && extracted["avg_speed"] == 1520.5 && extracted["supersonic_pct"] == 18.2,
+            "Sidecar JSON extractor must parse nested stats numbers");
+
+        // 4) SystemDiagnosticsProbe accepts BOTH SoftwareOnly and HardwareAccelerated (GPU Mode)
+        var repo = new ConfigRepository(emptyDir);
+        var gpuChecks = await SystemDiagnosticsProbe.RunChecksAsync(
+            new UserConfig { EnableGpuAcceleration = true },
+            repo,
+            "HardwareAccelerated (GPU Mode)",
+            isCompanionActive: false,
+            isGsiActive: false,
+            probeMicSample: false);
+        Assert(gpuChecks.Any(c => c.Name.Contains("GPU", StringComparison.OrdinalIgnoreCase) && c.Passed && c.Detail.Contains("Hardware", StringComparison.OrdinalIgnoreCase)),
+            "SystemDiagnosticsProbe must report healthy HardwareAccelerated GPU mode");
+    }
+    finally
+    {
+        try { Directory.Delete(emptyDir, recursive: true); } catch { }
+    }
+});
+
+// W25. LocalHudVisionAnalyzer multi-resolution (1080p/1440p) 0%/50%/100% boost gauge accuracy + dark screen guard + Named Pipe burst
+await RunTest("W25. LocalHudVisionAnalyzer multi-res 0%/50%/100% boost accuracy & SingleInstancePipeServer burst", async () =>
+{
+    var vision = new LocalHudVisionAnalyzer();
+
+    static int ParseBoostPct(string reading) => int.Parse(reading.Split("Resource=")[1].Split('%')[0]);
+
+    static Bitmap BuildSyntheticRlFrame(int width, int height, int filledSegments)
+    {
+        var bmp = new Bitmap(width, height, PixelFormat.Format24bppRgb);
+        using var g = Graphics.FromImage(bmp);
+        g.Clear(Color.FromArgb(38, 78, 48));
+        double cx = width * 0.892;
+        double cy = height * 0.840;
+        double r = height * 0.072;
+        float dot = Math.Max(8f, height * 0.014f);
+        for (int i = 0; i < 36; i++)
+        {
+            double rad = (140.0 + 260.0 * i / 35.0) * (Math.PI / 180.0);
+            float px = (float)(cx + Math.Cos(rad) * r);
+            float py = (float)(cy + Math.Sin(rad) * r);
+            using var brush = new SolidBrush(i < filledSegments ? Color.FromArgb(255, 165, 20) : Color.FromArgb(22, 22, 26));
+            g.FillEllipse(brush, px - dot / 2f, py - dot / 2f, dot, dot);
+        }
+        return bmp;
+    }
+
+    // 1080p full 100% boost
+    using (var full1080 = BuildSyntheticRlFrame(1920, 1080, 36))
+    {
+        var r = vision.AnalyzeBitmap("rocket_league", full1080);
+        Assert(!string.IsNullOrEmpty(r) && ParseBoostPct(r) >= 92, $"Expected >=92% on 1080p full boost, got '{r}'");
+    }
+
+    // 1440p half 50% boost
+    using (var half1440 = BuildSyntheticRlFrame(2560, 1440, 18))
+    {
+        var r = vision.AnalyzeBitmap("rocket_league", half1440);
+        int pct = string.IsNullOrEmpty(r) ? -1 : ParseBoostPct(r);
+        Assert(pct is >= 40 and <= 62, $"Expected ~50% on 1440p half boost, got '{r}'");
+    }
+
+    // Pure black loading screen must produce empty reading (zero false positives)
+    using (var black1080 = new Bitmap(1920, 1080, PixelFormat.Format24bppRgb))
+    {
+        using var g = Graphics.FromImage(black1080);
+        g.Clear(Color.Black);
+        Assert(string.IsNullOrEmpty(vision.AnalyzeBitmap("rocket_league", black1080)),
+            "Black loading screen must not emit false boost telemetry");
+    }
+
+    // Sequential 3-command burst on SingleInstancePipeServer
+    string pipeName = $"hudmind_w25_burst_{Guid.NewGuid():N}";
+    var received = new List<string>();
+    var allDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var server = new SingleInstancePipeServer(pipeName, cmd =>
+    {
+        lock (received)
+        {
+            received.Add(cmd);
+            if (received.Count >= 3)
+                allDone.TrySetResult();
+        }
+    });
+
+    Assert(SingleInstancePipeServer.TrySignalExistingInstance(pipeName, "SHOW", 1500), "Burst cmd 1 failed");
+    Assert(SingleInstancePipeServer.TrySignalExistingInstance(pipeName, @"IMPORT:C:\Temp\a.hudmind", 1500), "Burst cmd 2 failed");
+    Assert(SingleInstancePipeServer.TrySignalExistingInstance(pipeName, "SHOW", 1500), "Burst cmd 3 failed");
+    var completed = await Task.WhenAny(allDone.Task, Task.Delay(3000));
+    Assert(completed == allDone.Task && received.Count == 3 && received[1].EndsWith("a.hudmind", StringComparison.Ordinal),
+        $"Expected 3 sequential IPC messages, got {received.Count}");
+});
+
+// W26. ExternalReplaySidecarRunner CWE-78 injection defense & Windows DPAPI + .hudpack workspace isolation
+await RunTest("W26. ExternalReplaySidecarRunner injection guards & Windows DPAPI + .hudpack workspace isolation", async () =>
+{
+    var tmpRoot = Path.Combine(Path.GetTempPath(), $"hudmind_w26_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpRoot);
+    try
+    {
+        // Reject shell injection & traversal paths cleanly
+        Assert(!ExternalReplaySidecarRunner.IsSafeLocalReplayFile(@"\\attacker\share\evil.replay"), "UNC replay must fail");
+        Assert(!ExternalReplaySidecarRunner.IsSafeLocalReplayFile(@"C:\temp\not_a_replay.exe"), "Exe extension must fail");
+        Assert(!ExternalReplaySidecarRunner.IsSafeLocalDirectory(Path.Combine(tmpRoot, "missing_folder_xyz")), "Missing directory must fail");
+
+        var runner = new ExternalReplaySidecarRunner(tmpRoot);
+        var noToolMetrics = await runner.TryAnalyzeReplayAsync("cs2", Path.Combine(tmpRoot, "match & calc.dem"));
+        Assert(noToolMetrics is null, "Missing sidecar / nonexistent replay must return null safely");
+
+        // DPAPI workspace + installed .hudpack stay cleanly isolated with zero plaintext key leakage
+        var dpapi = new Win32DpapiSecretProtector();
+        var repo = new ConfigRepository(tmpRoot, secretProtector: dpapi);
+        repo.EnsureDefaultProfilesSeeded();
+        repo.SaveAccounts([new ProviderAccount { Label = "W26Key", Provider = "opencode", ApiKey = "oc_live_supersecret_w26_999", Enabled = true }]);
+
+        var packPath = Path.Combine(tmpRoot, "w26_pack.hudpack");
+        var (okExp, _, sha) = HUDMind.Core.Community.CommunityPackCodec.ExportPack(
+            new CommunityPackManifest { PackId = "w26_cs2_tips", Name = "W26 CS2 Tips", GameId = "cs2", Version = "1.0.0", Author = "WinTest" },
+            new HUDMind.Core.Community.CommunityPackContents(KnowledgeBaseMarkdown: "## W26 Tip [tags: combat]\n- Hold off-angles after bomb plant."),
+            packPath);
+        Assert(okExp, "W26 pack export failed");
+
+        var validated = HUDMind.Core.Community.CommunityPackCodec.InspectAndValidateFile(packPath, sha);
+        Assert(validated.IsValid, $"W26 pack validation failed: {validated.ErrorMessage}");
+        var (okInst, _, _) = HUDMind.Core.Community.CommunityPackCodec.InstallValidatedPack(validated, repo);
+        Assert(okInst, "W26 pack install failed");
+
+        var rawAccounts = File.ReadAllText(repo.AccountsPath, Encoding.UTF8);
+        Assert(!rawAccounts.Contains("oc_live_supersecret_w26_999", StringComparison.Ordinal) &&
+               repo.LoadProfiles().First(p => p.Manifest.GameId == "cs2").KnowledgeGuide.Contains("Hold off-angles", StringComparison.Ordinal),
+            "DPAPI accounts must remain sealed while .hudpack knowledge loads cleanly on Windows");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpRoot, recursive: true); } catch { }
+    }
+});
+
+// W27. Audio v2 Windows checks: full WASAPI name <-> 31-char WinMM matching, dynamic echo hangover & SAPI/WASAPI output routing
+await RunTest("W27. Win32AudioDevices WASAPI/WinMM 31-char matching, dynamic echo hangover & SAPI/WASAPI output routing", () =>
+{
+    // 1) Full WASAPI friendly name matches WinMM 31-char truncated szPname bidirectionally
+    const string fullWasapi = "Headset Microphone (HyperX Cloud II Wireless)";
+    const string truncatedWinMm = "Headset Microphone (HyperX Clou"; // 31 chars
+    Assert(Win32AudioDevices.IsDeviceNameMatch(truncatedWinMm, fullWasapi) &&
+           Win32AudioDevices.IsDeviceNameMatch(fullWasapi, truncatedWinMm) &&
+           !Win32AudioDevices.IsDeviceNameMatch("Speakers (Realtek High Definiti", fullWasapi),
+        "Win32AudioDevices.IsDeviceNameMatch must bridge full WASAPI names with 31-char WinMM names cleanly");
+
+    // 2) Win32StreamingPcmPlayer respects dynamic SetEchoHangoverMs (120ms headset vs 560ms speakers) in headless virtual mode
+    using var headsetPlayer = new Win32StreamingPcmPlayer(headlessVirtualMode: true);
+    headsetPlayer.SetEchoHangoverMs(120);
+    headsetPlayer.PreOpenDevice();
+    headsetPlayer.EnqueuePcm24k(new byte[4800]); // 100ms
+    headsetPlayer.FlushBuffered();
+    Assert(headsetPlayer.IsPlayingAudio, "Headset player should be active immediately after FlushBuffered");
+    Thread.Sleep(320); // 100ms audio + 48ms tail + 120ms hangover = ~268ms -> must be clear by 320ms!
+    Assert(!headsetPlayer.IsPlayingAudio, "Headset 120ms echo hangover must clear quickly for instant barge-in");
+
+    using var speakerPlayer = new Win32StreamingPcmPlayer(headlessVirtualMode: true);
+    speakerPlayer.SetEchoHangoverMs(560);
+    speakerPlayer.PreOpenDevice();
+    speakerPlayer.EnqueuePcm24k(new byte[4800]);
+    speakerPlayer.FlushBuffered();
+    Thread.Sleep(280); // 148ms audio + 560ms hangover = ~708ms -> must STILL shield speakers at 280ms!
+    Assert(speakerPlayer.IsPlayingAudio, "Speaker 560ms echo hangover must stay active past 280ms");
+
+    // 3) HybridVoiceService & WasapiAudioSceneMonitor safely accept custom target output device names without crashing
+    using var hybrid = new HybridVoiceService();
+    hybrid.SetOutputDevice("NonExistent Custom Headset (Virtual)");
+    using var monitor = new WasapiAudioSceneMonitor();
+    monitor.SetTargetOutputDevice("NonExistent Custom Headset (Virtual)");
+    var snap = monitor.SampleOtherAudio();
+    Assert(snap.OtherSessionsPeak01 is >= 0.0 and <= 1.0, "WasapiAudioSceneMonitor must fall back gracefully for missing output device");
     return Task.CompletedTask;
 });
 

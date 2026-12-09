@@ -96,6 +96,74 @@
                                                    VerticalAlignment="Center" />
                     </DockPanel>
 
+                    <!-- Modular Pinned HUD Widgets (0% GPU click-through text/badges/checklists) -->
+                    <ItemsControl x:Name="PinnedWidgetsHost" IsHitTestVisible="False" Visibility="Collapsed">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="{Binding RowMargin}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0"
+                                            Width="3"
+                                            CornerRadius="1.5"
+                                            Background="{Binding AccentBrush}"
+                                            Margin="0,2,8,2" />
+
+                                    <StackPanel Grid.Column="1">
+                                        <DockPanel LastChildFill="True">
+                                            <Border DockPanel.Dock="Right"
+                                                    Visibility="{Binding ValueVisibility}"
+                                                    Background="{Binding ValueBgBrush}"
+                                                    BorderBrush="{Binding AccentBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4"
+                                                    Padding="6,1"
+                                                    Margin="8,0,0,0"
+                                                    VerticalAlignment="Center">
+                                                <controls:OverlayTextBlock Text="{Binding ValueText}"
+                                                                           Foreground="#F8FAFC"
+                                                                           FontFamily="Consolas"
+                                                                           FontSize="{Binding ValueFontSize}"
+                                                                           FontWeight="Bold"
+                                                                           StrongHalo="{Binding StrongHalo}"
+                                                                           TextWrapping="NoWrap" />
+                                            </Border>
+                                            <controls:OverlayTextBlock Text="{Binding TitleText}"
+                                                                       Visibility="{Binding TitleVisibility}"
+                                                                       Foreground="{Binding AccentBrush}"
+                                                                       FontFamily="Consolas"
+                                                                       FontSize="{Binding TitleFontSize}"
+                                                                       FontWeight="Bold"
+                                                                       StrongHalo="{Binding StrongHalo}"
+                                                                       TextWrapping="NoWrap"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <controls:OverlayTextBlock Text="{Binding BodyText}"
+                                                                   Visibility="{Binding BodyVisibility}"
+                                                                   Foreground="#F1F5F9"
+                                                                   FontFamily="Segoe UI"
+                                                                   FontSize="{Binding BodyFontSize}"
+                                                                   FontWeight="SemiBold"
+                                                                   StrongHalo="{Binding StrongHalo}"
+                                                                   TextWrapping="Wrap"
+                                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <Border x:Name="WidgetsDivider"
+                            Height="1"
+                            Background="#3322D3EE"
+                            Margin="0,6,0,6"
+                            Visibility="Collapsed"
+                            IsHitTestVisible="False" />
+
                     <ItemsControl x:Name="FeedItemsHost" IsHitTestVisible="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>

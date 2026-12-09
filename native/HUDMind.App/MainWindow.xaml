@@ -3,74 +3,89 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:HUDMind.App.Controls"
         AutomationProperties.AutomationId="HUDMindMainWindow"
+        AutomationProperties.Name="HUDMind — Coach Táctico de Videojuegos en Tiempo Real"
         Title="HUDMind — Coach Táctico de Videojuegos en Tiempo Real"
         Icon="Assets/hudmind.ico"
-        Width="1100"
-        Height="740"
+        Width="1120"
+        Height="750"
         MinWidth="920"
         MinHeight="640"
-        Background="#070C13"
-        Foreground="#F1F5F9"
+        Background="{DynamicResource BgRoot}"
+        Foreground="{DynamicResource FgText}"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
         AllowDrop="True"
         DragOver="MainWindow_DragOver"
         Drop="MainWindow_Drop"
+        PreviewKeyDown="MainWindow_PreviewKeyDown"
         WindowStartupLocation="CenterScreen">
-    <Grid>
+    <Grid x:Name="RootShellGrid">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="196" />
+            <ColumnDefinition Width="204" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
+        <!-- Invisible Screen Reader Live Region for Narrator / NVDA / JAWS -->
+        <TextBlock x:Name="ScreenReaderLiveRegion"
+                   AutomationProperties.AutomationId="ScreenReaderLiveRegion"
+                   AutomationProperties.LiveSetting="Polite"
+                   Width="1"
+                   Height="1"
+                   Opacity="0.01"
+                   IsHitTestVisible="False"
+                   Focusable="False" />
+
         <!-- LEFT TACTICAL NAVIGATION SIDEBAR (0% GPU) -->
-        <Border Grid.Column="0" Background="#0A111A" BorderBrush="#152434" BorderThickness="0,0,1,0">
+        <Border Grid.Column="0" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderDark}" BorderThickness="0,0,1,0">
             <DockPanel Margin="12,14,12,12">
                 <!-- Brand Wordmark & Geometric Chip Icon -->
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,4,18">
-                    <Border Width="32" Height="32" CornerRadius="8" Background="#09212E" BorderBrush="#22D3EE" BorderThickness="1" Margin="0,0,9,0">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,4,16">
+                    <Border Width="34" Height="34" CornerRadius="9" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderAccent}" BorderThickness="1.4" Margin="0,0,10,0">
                         <Path Data="M7,9 H17 V15 H7 Z M4,10 H7 M4,14 H7 M17,10 H20 M17,14 H20 M10,6 V9 M14,6 V9 M10,15 V18 M14,15 V18"
-                              Stroke="#22D3EE"
-                              StrokeThickness="1.6"
+                              Stroke="{DynamicResource AccentBlue}"
+                              StrokeThickness="1.7"
                               Stretch="Uniform"
-                              Width="18"
-                              Height="18"
+                              Width="19"
+                              Height="19"
                               HorizontalAlignment="Center"
                               VerticalAlignment="Center" />
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="HUD" FontSize="18" FontWeight="Bold" Foreground="#F8FAFC" />
-                            <TextBlock Text="mind" FontSize="18" FontWeight="Light" Foreground="#22D3EE" />
+                            <TextBlock Text="HUD" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource FgText}" />
+                            <TextBlock Text="mind" FontSize="19" FontWeight="Light" Foreground="{DynamicResource AccentBlue}" />
                         </StackPanel>
-                        <TextBlock Text="{DynamicResource StrAppSubtitle}" FontSize="8.5" FontWeight="Bold" Foreground="#5E7891" />
+                        <TextBlock Text="{DynamicResource StrAppSubtitle}" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource FgMuted}" />
                     </StackPanel>
                 </StackPanel>
 
                 <!-- Bottom System / Security / Version Dock -->
                 <StackPanel DockPanel.Dock="Bottom" Margin="2,10,2,0">
-                    <Border Background="#071B19" BorderBrush="#134E4A" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,0,8">
+                    <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource AccentGreen}" BorderThickness="1" CornerRadius="7" Padding="8,6" Margin="0,0,0,8">
                         <TextBlock x:Name="TxtHeaderBadge"
                                    Text="{DynamicResource StrSidebarBadge}"
-                                   FontSize="10"
+                                   FontSize="10.5"
                                    FontWeight="Bold"
-                                   Foreground="#6EE7B7"
+                                   Foreground="{DynamicResource AccentGreen}"
                                    TextTrimming="CharacterEllipsis" />
                     </Border>
                     <DockPanel>
                         <Button x:Name="BtnVersionCheck"
                                 DockPanel.Dock="Left"
-                                Content="v1.8.0"
-                                FontSize="10.5"
-                                Padding="9,4"
-                                Background="#09121C"
-                                BorderBrush="#1A2C40"
-                                Foreground="#8EA4BC"
+                                Content="v1.9.0"
+                                FontSize="11"
+                                Padding="10,4"
+                                Background="{DynamicResource BgCard}"
+                                BorderBrush="{DynamicResource BorderDark}"
+                                Foreground="{DynamicResource FgMuted}"
+                                AutomationProperties.Name="Versión actual y buscar actualizaciones"
                                 ToolTip="Clic para buscar actualizaciones en GitHub Releases"
                                 Click="BtnCheckUpdates_Click" />
                         <TextBlock Text=".NET 9"
                                    DockPanel.Dock="Right"
-                                   Foreground="#4F667C"
+                                   Foreground="{DynamicResource FgMuted}"
                                    FontFamily="Consolas"
-                                   FontSize="10"
+                                   FontSize="10.5"
                                    VerticalAlignment="Center"
                                    HorizontalAlignment="Right" />
                     </DockPanel>
@@ -79,62 +94,66 @@
                 <!-- Personal Account / Profile Card + Primary Navigation Stack -->
                 <StackPanel VerticalAlignment="Top">
                     <Border x:Name="ProfileCardBorder"
-                            Background="#0B1522"
-                            BorderBrush="#1A3248"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="9,8"
+                            Background="{DynamicResource BgCard}"
+                            BorderBrush="{DynamicResource BorderDark}"
+                            BorderThickness="1.2"
+                            CornerRadius="9"
+                            Padding="10,9"
                             Margin="0,0,0,12">
                         <StackPanel>
                             <DockPanel>
                                 <TextBlock x:Name="TxtActiveUserAvatar"
                                            Text="🎮"
-                                           FontSize="19"
+                                           FontSize="20"
                                            VerticalAlignment="Center"
                                            Margin="0,0,8,0" />
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="TxtActiveUserName"
                                                Text="Jugador Principal"
-                                               Foreground="#22D3EE"
+                                               Foreground="{DynamicResource AccentBlue}"
                                                FontWeight="Bold"
-                                               FontSize="12.5"
+                                               FontSize="13"
                                                TextTrimming="CharacterEllipsis" />
                                     <TextBlock x:Name="TxtActiveUserSub"
                                                Text="Cuenta local · Libre"
-                                               Foreground="#7C96B0"
-                                               FontSize="10"
+                                               Foreground="{DynamicResource FgMuted}"
+                                               FontSize="10.5"
                                                TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </DockPanel>
-                            <DockPanel Margin="0,5,0,0">
+                            <DockPanel Margin="0,6,0,0">
                                 <Button x:Name="BtnLockSession"
                                         DockPanel.Dock="Right"
                                         Content="🔒"
-                                        FontSize="9.5"
-                                        Padding="5,1"
+                                        FontSize="10.5"
+                                        Padding="6,2"
+                                        MinHeight="24"
                                         Margin="4,0,0,0"
-                                        Background="#1E1B2E"
-                                        BorderBrush="#6366F1"
+                                        Background="{DynamicResource BgInput}"
+                                        BorderBrush="{DynamicResource BorderAccent}"
                                         Visibility="Collapsed"
+                                        AutomationProperties.Name="Bloquear sesión con PIN"
                                         ToolTip="Bloquear sesión ahora (requiere PIN)"
                                         Click="BtnLockSession_Click" />
                                 <Button DockPanel.Dock="Right"
                                         Content="📋"
-                                        FontSize="9.5"
-                                        Padding="5,1"
-                                        Background="#0E1826"
-                                        BorderBrush="#1A2C40"
+                                        FontSize="10.5"
+                                        Padding="6,2"
+                                        MinHeight="24"
+                                        Background="{DynamicResource BgInput}"
+                                        BorderBrush="{DynamicResource BorderDark}"
+                                        AutomationProperties.Name="Copiar identificador único de perfil"
                                         ToolTip="Copiar tu identificador único (letras + números)"
                                         Click="BtnCopyUserId_Click" />
                                 <TextBlock x:Name="TxtActiveUserUniqueId"
                                            Text="ID: HM-XXXX-XXXX-XXXX"
-                                           Foreground="#67E8F9"
+                                           Foreground="{DynamicResource AccentBlue}"
                                            FontFamily="Consolas"
-                                           FontSize="9.5"
+                                           FontSize="10"
                                            VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis" />
                             </DockPanel>
-                            <Grid Margin="0,6,0,0">
+                            <Grid Margin="0,7,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="5" />
@@ -143,76 +162,82 @@
                                 <Button x:Name="BtnManageProfiles"
                                         Grid.Column="0"
                                         AutomationProperties.AutomationId="BtnManageProfiles"
+                                        AutomationProperties.HelpText="Cambiar de persona, crear cuenta local o activar PIN privado"
                                         Content="{DynamicResource StrBtnManageProfiles}"
-                                        FontSize="10.5"
-                                        Padding="7,3"
+                                        FontSize="11"
+                                        Padding="7,4"
+                                        MinHeight="28"
                                         Margin="0,0,5,0"
-                                        Background="#102031"
-                                        BorderBrush="#21405C"
+                                        Background="{DynamicResource BgInput}"
+                                        BorderBrush="{DynamicResource BorderDark}"
                                         ToolTip="Cambiar de persona, crear cuenta local o activar PIN privado"
                                         Click="BtnManageProfiles_Click" />
                                 <Button x:Name="BtnQuickBackup"
                                         Grid.Column="2"
                                         AutomationProperties.AutomationId="BtnQuickBackup"
+                                        AutomationProperties.HelpText="Exportar o importar cuenta portátil cifrada"
                                         Content="{DynamicResource StrBtnBackup}"
-                                        FontSize="10.5"
-                                        Padding="7,3"
-                                        Background="#0E1826"
-                                        BorderBrush="#1A2C40"
+                                        FontSize="11"
+                                        Padding="7,4"
+                                        MinHeight="28"
+                                        Background="{DynamicResource BgInput}"
+                                        BorderBrush="{DynamicResource BorderDark}"
                                         ToolTip="Exportar o importar cuenta portátil cifrada (.hudmind)"
                                         Click="BtnQuickBackup_Click" />
                             </Grid>
                         </StackPanel>
                     </Border>
 
-                    <TextBlock Text="{DynamicResource StrNavSection}" Foreground="#4E667D" FontSize="9.5" FontWeight="Bold" Margin="8,0,0,6" />
-                    <RadioButton x:Name="NavCoach" GroupName="HudNavGroup" Style="{StaticResource SidebarNavButton}" IsChecked="True" Content="{DynamicResource StrNavObserver}" />
-                    <RadioButton x:Name="NavAccounts" GroupName="HudNavGroup" Style="{StaticResource SidebarNavButton}" Content="{DynamicResource StrNavAccounts}" />
-                    <RadioButton x:Name="NavGames" GroupName="HudNavGroup" Style="{StaticResource SidebarNavButton}" Content="{DynamicResource StrNavGames}" />
-                    <RadioButton x:Name="NavHistory" GroupName="HudNavGroup" Style="{StaticResource SidebarNavButton}" Content="{DynamicResource StrNavHistory}" />
-                    <RadioButton x:Name="NavSettings" GroupName="HudNavGroup" Style="{StaticResource SidebarNavButton}" Content="{DynamicResource StrNavSettings}" />
+                    <TextBlock Text="{DynamicResource StrNavSection}" Foreground="{DynamicResource FgMuted}" FontSize="10.5" FontWeight="Bold" Margin="8,0,0,6" />
+                    <RadioButton x:Name="NavCoach" GroupName="HudNavGroup" Style="{StaticResource SidebarNavButton}" IsChecked="True" Content="{DynamicResource StrNavObserver}" AutomationProperties.HelpText="Panel principal del coach en vivo (Alt+1)" />
+                    <RadioButton x:Name="NavAccounts" GroupName="HudNavGroup" Style="{StaticResource SidebarNavButton}" Content="{DynamicResource StrNavAccounts}" AutomationProperties.HelpText="Conectar tu cuenta de inteligencia artificial (Alt+2)" />
+                    <RadioButton x:Name="NavGames" GroupName="HudNavGroup" Style="{StaticResource SidebarNavButton}" Content="{DynamicResource StrNavGames}" AutomationProperties.HelpText="Reglas de juegos y Community Hub (Alt+3)" />
+                    <RadioButton x:Name="NavHistory" GroupName="HudNavGroup" Style="{StaticResource SidebarNavButton}" Content="{DynamicResource StrNavHistory}" AutomationProperties.HelpText="Resúmenes y progreso multi-partida (Alt+4)" />
+                    <RadioButton x:Name="NavSettings" GroupName="HudNavGroup" Style="{StaticResource SidebarNavButton}" Content="{DynamicResource StrNavSettings}" AutomationProperties.HelpText="Accesibilidad, voz, cartel en juego y ajustes (Alt+5)" />
                 </StackPanel>
             </DockPanel>
         </Border>
 
         <!-- RIGHT MAIN WORKSPACE -->
-        <Grid Grid.Column="1" Background="#070C13">
+        <Grid Grid.Column="1" Background="{DynamicResource BgRoot}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- TOP TACTICAL BAR (Game Cartridge + Active Pill + Primary Co-Pilot Controls) -->
-            <Border Grid.Row="0" Background="#091019" BorderBrush="#152434" BorderThickness="0,0,0,1" Padding="14,10">
+            <!-- TOP TACTICAL BAR (Game Cartridge + Active Pill + Simple/Contrast Quick Access + Primary Controls) -->
+            <Border Grid.Row="0" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource BorderDark}" BorderThickness="0,0,0,1" Padding="14,10">
                 <DockPanel>
                     <!-- Left: Active Game Cartridge Selector & Live Status Pill -->
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                        <Border Background="#0B1623" BorderBrush="#1A2E42" BorderThickness="1" CornerRadius="7" Padding="8,4" Margin="0,0,10,0">
+                        <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderDark}" BorderThickness="1.2" CornerRadius="8" Padding="8,4" Margin="0,0,10,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="🎮" VerticalAlignment="Center" Foreground="#22D3EE" Margin="0,0,6,0" />
+                                <TextBlock Text="🎮" VerticalAlignment="Center" Foreground="{DynamicResource AccentBlue}" Margin="0,0,6,0" />
                                 <ComboBox x:Name="CmbGameProfile"
-                                          Width="210"
+                                          Width="200"
                                           DisplayMemberPath="DisplayName"
                                           SelectedValuePath="GameId"
-                                          ToolTip="Elegí un juego puntual o dejalo en Automático para detectarlo solo al abrirlo" />
+                                          AutomationProperties.Name="Seleccionar juego activo"
+                                          ToolTip="Elige un juego puntual o déjalo en Automático para detectarlo solo al abrirlo" />
                             </StackPanel>
                         </Border>
 
                         <Border x:Name="StatusPillBorder"
-                                Background="#0B131E"
-                                BorderBrush="#1A2C40"
-                                BorderThickness="1"
-                                CornerRadius="7"
-                                Padding="10,5"
+                                Background="{DynamicResource BgCard}"
+                                BorderBrush="{DynamicResource BorderDark}"
+                                BorderThickness="1.2"
+                                CornerRadius="8"
+                                Padding="10,6"
                                 VerticalAlignment="Center"
                                 Margin="0,0,8,0">
                             <StackPanel Orientation="Horizontal">
-                                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="#64748B" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="{DynamicResource FgMuted}" VerticalAlignment="Center" Margin="0,0,7,0" />
                                 <TextBlock x:Name="HeaderStatusText"
                                            Text="{DynamicResource StrHeaderStatusIdle}"
-                                           Foreground="#94A3B8"
-                                           FontSize="11.5"
+                                           AutomationProperties.LiveSetting="Polite"
+                                           Foreground="{DynamicResource FgText}"
+                                           FontSize="12"
                                            FontWeight="Bold"
                                            TextTrimming="CharacterEllipsis"
                                            VerticalAlignment="Center" />
@@ -221,28 +246,47 @@
 
                         <Border x:Name="PauseBadge"
                                 Background="#2B1E09"
-                                BorderBrush="#F59E0B"
-                                BorderThickness="1"
-                                CornerRadius="6"
+                                BorderBrush="{DynamicResource AccentAmber}"
+                                BorderThickness="1.2"
+                                CornerRadius="7"
                                 Padding="8,4"
                                 VerticalAlignment="Center"
                                 Visibility="Collapsed">
-                            <TextBlock Text="{DynamicResource StrPauseBadge}" FontSize="10.5" FontWeight="Bold" Foreground="#FCD34D" />
+                            <TextBlock Text="{DynamicResource StrPauseBadge}" FontSize="11" FontWeight="Bold" Foreground="#FCD34D" />
                         </Border>
                     </StackPanel>
 
-                    <!-- Right: Co-Pilot Action Cluster -->
+                    <!-- Right: Accessibility Quick-Switch + Co-Pilot Action Cluster -->
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button x:Name="BtnAnalyzeNow" Content="🎯 Analizar (F10)" Padding="11,6" Click="BtnAnalyzeNow_Click" IsEnabled="False" Margin="0,0,7,0" />
-                        <Button x:Name="BtnPause" Content="⏸ Pausar (F9)" Padding="11,6" Click="BtnPause_Click" IsEnabled="False" Margin="0,0,9,0" />
+                        <Button x:Name="BtnToggleSimpleMode"
+                                AutomationProperties.AutomationId="BtnToggleSimpleMode"
+                                Content="{DynamicResource StrBtnModeSimpleActive}"
+                                Padding="10,6"
+                                FontSize="11.5"
+                                Margin="0,0,6,0"
+                                ToolTip="Alterna entre Vista Simple (sin tecnicismos) y Vista Avanzada (todos los controles)"
+                                Click="BtnToggleSimpleMode_Click" />
+                        <Button x:Name="BtnQuickContrast"
+                                AutomationProperties.AutomationId="BtnQuickContrast"
+                                AutomationProperties.Name="Alternar alto contraste visual"
+                                Content="♿"
+                                Padding="9,6"
+                                FontSize="13"
+                                Margin="0,0,8,0"
+                                ToolTip="Alterna rápidamente entre Oscuro Moderno, Alto Contraste Oscuro y Alto Contraste Claro"
+                                Click="BtnQuickContrast_Click" />
+                        <Button x:Name="BtnAnalyzeNow" Content="🎯 Analizar (F10)" Padding="11,6" Click="BtnAnalyzeNow_Click" IsEnabled="False" Margin="0,0,6,0" />
+                        <Button x:Name="BtnPause" Content="⏸ Pausar (F9)" Padding="11,6" Click="BtnPause_Click" IsEnabled="False" Margin="0,0,8,0" />
                         <Button x:Name="BtnStartStop"
                                 Content="{DynamicResource StrBtnStartCoach}"
-                                Background="#086F83"
-                                BorderBrush="#22D3EE"
-                                Foreground="#ECFEFF"
-                                Padding="15,6"
-                                FontSize="12.5"
+                                Background="{DynamicResource PrimaryBtnBg}"
+                                BorderBrush="{DynamicResource BorderAccent}"
+                                Foreground="{DynamicResource PrimaryBtnFg}"
+                                Padding="16,7"
+                                MinHeight="36"
+                                FontSize="13"
                                 FontWeight="Bold"
+                                AutomationProperties.HelpText="Inicia o detiene el coach en tiempo real"
                                 Click="BtnStartStop_Click" />
                     </StackPanel>
                 </DockPanel>
@@ -332,8 +376,8 @@
                         <Border x:Name="OnboardingBanner" Grid.Row="0" Visibility="Collapsed" Background="#0A2233" CornerRadius="9" Padding="11" Margin="0,0,0,10" BorderBrush="#22D3EE" BorderThickness="1">
                             <DockPanel>
                                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center">
-                                    <Button Content="{DynamicResource StrBtnRunWizard}" Background="#059669" BorderBrush="#10B981" Padding="10,5" Margin="0,0,6,0" Click="BtnRunWizard_Click" />
-                                    <Button Content="{DynamicResource StrBtnOnboardingGoAccounts}" Background="#086F83" BorderBrush="#22D3EE" Padding="12,5" Margin="0,0,6,0" Click="BtnGoAccounts_Click" />
+                                    <Button Content="{DynamicResource StrBtnRunWizard}" Background="#059669" BorderBrush="#10B981" Foreground="#FFFFFF" Padding="10,5" Margin="0,0,6,0" Click="BtnRunWizard_Click" />
+                                    <Button Content="{DynamicResource StrBtnOnboardingGoAccounts}" Background="#086F83" BorderBrush="#22D3EE" Foreground="#FFFFFF" Padding="12,5" Margin="0,0,6,0" Click="BtnGoAccounts_Click" />
                                     <Button Content="{DynamicResource StrBtnOnboardingGoSettings}" Padding="10,5" Margin="0,0,6,0" Click="BtnGoSettings_Click" />
                                     <Button Content="✕" Padding="8,5" ToolTip="Ocultar guía" Click="BtnDismissOnboarding_Click" />
                                 </StackPanel>
@@ -347,73 +391,94 @@
                         <!-- Featured Active Game Profile & Live Telemetry Banner (Modular UserControl) -->
                         <controls:ActiveProfileBanner x:Name="ActiveBanner" Grid.Row="1" Margin="0,0,0,10" />
 
-                        <!-- Compact Tactical Modes & Routing Strip -->
-                        <Border Grid.Row="2" Style="{StaticResource CardPanel}" Padding="11,9" Margin="0,0,0,10">
-                            <WrapPanel VerticalAlignment="Center">
-                                <TextBlock Text="{DynamicResource StrLblComm}" VerticalAlignment="Center" Foreground="#22D3EE" FontWeight="SemiBold" FontSize="12" Margin="0,0,6,4" />
-                                <ComboBox x:Name="CmbCommMode" Width="184" Margin="0,0,12,4" SelectionChanged="CmbCommMode_SelectionChanged">
-                                    <ComboBoxItem Content="{DynamicResource StrCmbCommConv}" Tag="conversation" />
-                                    <ComboBoxItem Content="{DynamicResource StrCmbCommCoach}" Tag="coach_voice" />
-                                    <ComboBoxItem Content="{DynamicResource StrCmbCommText}" Tag="text_only" />
-                                </ComboBox>
+                        <!-- Compact Tactical Modes & Routing Strip (Simple Mode shows 3-step plain guide + 2 core selectors) -->
+                        <Border Grid.Row="2" Style="{StaticResource CardPanel}" Padding="12,10" Margin="0,0,0,10">
+                            <StackPanel>
+                                <Border x:Name="SimpleGuideBanner"
+                                        Background="{DynamicResource BgWell}"
+                                        BorderBrush="{DynamicResource BorderAccent}"
+                                        BorderThickness="1"
+                                        CornerRadius="7"
+                                        Padding="10,6"
+                                        Margin="0,0,0,8">
+                                    <TextBlock Text="{DynamicResource StrSimpleQuickGuide}"
+                                               Foreground="{DynamicResource FgText}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="Wrap" />
+                                </Border>
+                                <WrapPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource StrLblComm}" VerticalAlignment="Center" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,6,4" />
+                                    <ComboBox x:Name="CmbCommMode" Width="192" Margin="0,0,14,4" AutomationProperties.Name="Modo de comunicación del coach" SelectionChanged="CmbCommMode_SelectionChanged">
+                                        <ComboBoxItem Content="{DynamicResource StrCmbCommConv}" Tag="conversation" />
+                                        <ComboBoxItem Content="{DynamicResource StrCmbCommCoach}" Tag="coach_voice" />
+                                        <ComboBoxItem Content="{DynamicResource StrCmbCommText}" Tag="text_only" />
+                                    </ComboBox>
 
-                                <TextBlock Text="{DynamicResource StrLblVoiceShort}" VerticalAlignment="Center" Foreground="#8EA4BC" FontSize="12" Margin="0,0,6,4" />
-                                <ComboBox x:Name="CmbQuickGender" Width="108" Margin="0,0,12,4" SelectionChanged="CmbQuickGender_SelectionChanged">
-                                    <ComboBoxItem Content="{DynamicResource StrCmbGenderMaleShort}" Tag="male" />
-                                    <ComboBoxItem Content="{DynamicResource StrCmbGenderFemaleShort}" Tag="female" />
-                                </ComboBox>
+                                    <TextBlock Text="{DynamicResource StrLblMatchMode}" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" FontSize="12.5" Margin="0,0,6,4" />
+                                    <ComboBox x:Name="CmbCoachMode" Width="138" Margin="0,0,14,4" AutomationProperties.Name="Modo de partida o entrenamiento" SelectionChanged="CmbCoachMode_SelectionChanged">
+                                        <ComboBoxItem Content="{DynamicResource StrCmbModeAuto}" Tag="auto" />
+                                        <ComboBoxItem Content="{DynamicResource StrCmbModeMatch}" Tag="match" />
+                                        <ComboBoxItem Content="{DynamicResource StrCmbModeTraining}" Tag="training" />
+                                    </ComboBox>
 
-                                <TextBlock Text="{DynamicResource StrLblMatchMode}" VerticalAlignment="Center" Foreground="#8EA4BC" FontSize="12" Margin="0,0,6,4" />
-                                <ComboBox x:Name="CmbCoachMode" Width="130" Margin="0,0,12,4" SelectionChanged="CmbCoachMode_SelectionChanged">
-                                    <ComboBoxItem Content="{DynamicResource StrCmbModeAuto}" Tag="auto" />
-                                    <ComboBoxItem Content="{DynamicResource StrCmbModeMatch}" Tag="match" />
-                                    <ComboBoxItem Content="{DynamicResource StrCmbModeTraining}" Tag="training" />
-                                </ComboBox>
+                                    <WrapPanel x:Name="AdvancedObserverControls" VerticalAlignment="Center">
+                                        <TextBlock Text="{DynamicResource StrLblVoiceShort}" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" FontSize="12" Margin="0,0,6,4" />
+                                        <ComboBox x:Name="CmbQuickGender" Width="108" Margin="0,0,12,4" SelectionChanged="CmbQuickGender_SelectionChanged">
+                                            <ComboBoxItem Content="{DynamicResource StrCmbGenderMaleShort}" Tag="male" />
+                                            <ComboBoxItem Content="{DynamicResource StrCmbGenderFemaleShort}" Tag="female" />
+                                        </ComboBox>
 
-                                <TextBlock Text="{DynamicResource StrLblPacingShort}" VerticalAlignment="Center" Foreground="#8EA4BC" FontSize="12" Margin="0,0,6,4" />
-                                <ComboBox x:Name="CmbQuickPacing" Width="158" Margin="0,0,12,4" SelectionChanged="CmbQuickPacing_SelectionChanged" ToolTip="Escucha continua en segundo plano: 'Solo si hace falta' calla en jugadas de rutina y solo interviene ante errores, peligros, eventos o F10">
-                                    <ComboBoxItem Content="{DynamicResource StrCmbPacingEventShort}" Tag="event_first" />
-                                    <ComboBoxItem Content="{DynamicResource StrCmbPacingBalancedShort}" Tag="balanced" />
-                                </ComboBox>
+                                        <TextBlock Text="{DynamicResource StrLblPacingShort}" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" FontSize="12" Margin="0,0,6,4" />
+                                        <ComboBox x:Name="CmbQuickPacing" Width="158" Margin="0,0,12,4" SelectionChanged="CmbQuickPacing_SelectionChanged" ToolTip="Escucha continua en segundo plano: 'Solo si hace falta' calla en jugadas de rutina y solo interviene ante errores, peligros, eventos o F10">
+                                            <ComboBoxItem Content="{DynamicResource StrCmbPacingEventShort}" Tag="event_first" />
+                                            <ComboBoxItem Content="{DynamicResource StrCmbPacingBalancedShort}" Tag="balanced" />
+                                        </ComboBox>
 
-                                <TextBlock Text="{DynamicResource StrLblRoleShort}" VerticalAlignment="Center" Foreground="#8EA4BC" FontSize="12" Margin="0,0,6,4" />
-                                <ComboBox x:Name="CmbQuickRole" Width="168" Margin="0,0,12,4" SelectionChanged="CmbQuickRole_SelectionChanged" ToolTip="Ajusta prioridades tácticas según tu rol o modalidad">
-                                    <ComboBoxItem Content="🌐 Auto" Tag="auto" />
-                                    <ComboBoxItem Content="🚗 RL · 1v1" Tag="rl_1v1" />
-                                    <ComboBoxItem Content="🚗 RL · 2v2/3v3" Tag="rl_2v2_3v3" />
-                                    <ComboBoxItem Content="🔫 CS2 · Entry" Tag="cs2_entry" />
-                                    <ComboBoxItem Content="🎯 CS2 · AWPer" Tag="cs2_awp" />
-                                    <ComboBoxItem Content="🛡️ CS2 · Anchor/IGL" Tag="cs2_anchor" />
-                                    <ComboBoxItem Content="⚡ Val · Duelista" Tag="val_duelist" />
-                                    <ComboBoxItem Content="🌫️ Val · Control" Tag="val_controller" />
-                                    <ComboBoxItem Content="🌲 LoL · Jungla" Tag="lol_jungle" />
-                                    <ComboBoxItem Content="⚔️ LoL · Laner" Tag="lol_lane" />
-                                    <ComboBoxItem Content="💖 LoL · Support" Tag="lol_support" />
-                                </ComboBox>
+                                        <TextBlock Text="{DynamicResource StrLblRoleShort}" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" FontSize="12" Margin="0,0,6,4" />
+                                        <ComboBox x:Name="CmbQuickRole" Width="168" Margin="0,0,12,4" SelectionChanged="CmbQuickRole_SelectionChanged" ToolTip="Ajusta prioridades tácticas según tu rol o modalidad">
+                                            <ComboBoxItem Content="🌐 Auto" Tag="auto" />
+                                            <ComboBoxItem Content="🚗 RL · 1v1" Tag="rl_1v1" />
+                                            <ComboBoxItem Content="🚗 RL · 2v2/3v3" Tag="rl_2v2_3v3" />
+                                            <ComboBoxItem Content="🔫 CS2 · Entry" Tag="cs2_entry" />
+                                            <ComboBoxItem Content="🎯 CS2 · AWPer" Tag="cs2_awp" />
+                                            <ComboBoxItem Content="🛡️ CS2 · Anchor/IGL" Tag="cs2_anchor" />
+                                            <ComboBoxItem Content="🏰 AoE2 · Scouts" Tag="aoe2_scouts" />
+                                            <ComboBoxItem Content="🏹 AoE2 · Arqueros" Tag="aoe2_archers" />
+                                            <ComboBoxItem Content="👑 AoE2 · Fast Castle" Tag="aoe2_fast_castle" />
+                                            <ComboBoxItem Content="⚔️ AoE2 · M@A" Tag="aoe2_maa" />
+                                            <ComboBoxItem Content="⚡ Val · Duelista" Tag="val_duelist" />
+                                            <ComboBoxItem Content="🌫️ Val · Control" Tag="val_controller" />
+                                            <ComboBoxItem Content="🌲 LoL · Jungla" Tag="lol_jungle" />
+                                            <ComboBoxItem Content="⚔️ LoL · Laner" Tag="lol_lane" />
+                                            <ComboBoxItem Content="💖 LoL · Support" Tag="lol_support" />
+                                        </ComboBox>
 
-                                <TextBlock Text="{DynamicResource StrLblAiEngine}" VerticalAlignment="Center" Foreground="#8EA4BC" FontSize="12" Margin="0,0,6,4" />
-                                <ComboBox x:Name="CmbEngineType" Width="180" Margin="0,0,12,4" ToolTip="Live escucha tu voz y mira en flujo continuo (~0.9s); Turnos observa de continuo y consulta IA solo cuando corresponde">
-                                    <ComboBoxItem Content="{DynamicResource StrCmbEngineLive}" Tag="live" />
-                                    <ComboBoxItem Content="{DynamicResource StrCmbEngineClassic}" Tag="classic" />
-                                </ComboBox>
+                                        <TextBlock Text="{DynamicResource StrLblAiEngine}" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" FontSize="12" Margin="0,0,6,4" />
+                                        <ComboBox x:Name="CmbEngineType" Width="180" Margin="0,0,12,4" ToolTip="Live escucha tu voz y mira en flujo continuo (~0.9s); Turnos observa de continuo y consulta IA solo cuando corresponde">
+                                            <ComboBoxItem Content="{DynamicResource StrCmbEngineLive}" Tag="live" />
+                                            <ComboBoxItem Content="{DynamicResource StrCmbEngineClassic}" Tag="classic" />
+                                        </ComboBox>
 
-                                <TextBlock Text="{DynamicResource StrLblScreenSource}" VerticalAlignment="Center" Foreground="#8EA4BC" FontSize="12" Margin="0,0,6,4" />
-                                <ComboBox x:Name="CmbRunMode" Width="162" Margin="0,0,0,4" SelectedIndex="0" ToolTip="Auto-Detectar espera a que abras el juego; Modo Prueba analiza tu escritorio actual">
-                                    <ComboBoxItem Content="{DynamicResource StrCmbRunAuto}" Tag="auto" />
-                                    <ComboBoxItem Content="{DynamicResource StrCmbRunTest}" Tag="test" />
-                                </ComboBox>
-                            </WrapPanel>
+                                        <TextBlock Text="{DynamicResource StrLblScreenSource}" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" FontSize="12" Margin="0,0,6,4" />
+                                        <ComboBox x:Name="CmbRunMode" Width="162" Margin="0,0,0,4" SelectedIndex="0" ToolTip="Auto-Detectar espera a que abras el juego; Modo Prueba analiza tu escritorio actual">
+                                            <ComboBoxItem Content="{DynamicResource StrCmbRunAuto}" Tag="auto" />
+                                            <ComboBoxItem Content="{DynamicResource StrCmbRunTest}" Tag="test" />
+                                        </ComboBox>
+                                    </WrapPanel>
+                                </WrapPanel>
+                            </StackPanel>
                         </Border>
 
                         <!-- Main Coaching & Chat Feed -->
-                        <Border Grid.Row="3" Background="#060A10" CornerRadius="10" Padding="10" BorderBrush="#162435" BorderThickness="1">
+                        <Border Grid.Row="3" Background="{DynamicResource BgWell}" CornerRadius="10" Padding="10" BorderBrush="{DynamicResource BorderDark}" BorderThickness="1.2">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <DockPanel Grid.Row="0" Margin="2,0,2,7">
-                                    <TextBlock Text="{DynamicResource StrFeedHeader}" Foreground="#22D3EE" FontSize="10.5" FontWeight="Bold" VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource StrFeedHeader}" Foreground="{DynamicResource AccentBlue}" FontSize="10.5" FontWeight="Bold" VerticalAlignment="Center" />
                                     <Button DockPanel.Dock="Right" Content="{DynamicResource StrBtnClear}" Padding="9,2" FontSize="11" Click="BtnClearFeed_Click" />
                                 </DockPanel>
                                 <ListBox x:Name="LstCoachFeed"
@@ -426,7 +491,7 @@
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <Border Background="{Binding CardBackgroundHex}"
-                                                    BorderBrush="#16283B"
+                                                    BorderBrush="{DynamicResource BorderDark}"
                                                     BorderThickness="1"
                                                     CornerRadius="8"
                                                     Padding="10,7"
@@ -439,7 +504,7 @@
                                                     <Border Grid.Column="0" Background="{Binding AccentHex}" CornerRadius="2" Margin="0,1,0,1" />
                                                     <StackPanel Grid.Column="1" Margin="10,0,0,0">
                                                         <DockPanel>
-                                                            <TextBlock Text="{Binding Timestamp}" DockPanel.Dock="Right" Foreground="#5C738A" FontFamily="Consolas" FontSize="10.5" VerticalAlignment="Center" />
+                                                            <TextBlock Text="{Binding Timestamp}" DockPanel.Dock="Right" Foreground="#B2C5D8" FontFamily="Consolas" FontSize="10.5" VerticalAlignment="Center" />
                                                             <TextBlock Text="{Binding Author}" Foreground="{Binding AuthorForegroundHex}" FontWeight="Bold" FontSize="11.5" />
                                                         </DockPanel>
                                                         <TextBlock Text="{Binding Message}" Foreground="#F1F5F9" FontSize="13" TextWrapping="Wrap" Margin="0,3,0,0" />
@@ -455,7 +520,7 @@
                         <!-- Collapsible Live Event Latency Log Terminal -->
                         <Expander Grid.Row="4" Margin="0,8,0,0" IsExpanded="False">
                             <Expander.Header>
-                                <TextBlock Text="{DynamicResource StrExpLatencyLog}" Foreground="#8EA4BC" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" />
+                                <TextBlock Text="{DynamicResource StrExpLatencyLog}" Foreground="{DynamicResource FgMuted}" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" />
                             </Expander.Header>
                             <Grid MaxHeight="145">
                                 <Grid.RowDefinitions>
@@ -463,28 +528,28 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <DockPanel Grid.Row="0" Margin="0,0,0,5">
-                                    <TextBlock Text="{DynamicResource StrLogHint}" Foreground="#5C738A" FontSize="11" VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource StrLogHint}" Foreground="{DynamicResource FgMuted}" FontSize="11" VerticalAlignment="Center" />
                                     <Button DockPanel.Dock="Right" Content="{DynamicResource StrBtnClearLogs}" Padding="9,2" FontSize="11" Click="BtnClearLogs_Click" />
                                 </DockPanel>
                                 <ListBox x:Name="LstLiveLogs"
                                          Grid.Row="1"
-                                         Background="#05090F"
-                                         BorderBrush="#162435"
+                                         Background="{DynamicResource BgWell}"
+                                         BorderBrush="{DynamicResource BorderDark}"
                                          BorderThickness="1"
-                                         Foreground="#8EA4BC"
+                                         Foreground="{DynamicResource FgMuted}"
                                          FontFamily="Consolas"
                                          FontSize="11.5"
                                          VirtualizingPanel.IsVirtualizing="True"
                                          VirtualizingPanel.VirtualizationMode="Recycling"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                     <ListBox.ContextMenu>
-                                        <ContextMenu Background="#0A121D" Foreground="#F1F5F9" BorderBrush="#22D3EE">
+                                        <ContextMenu Background="{DynamicResource BgWell}" Foreground="{DynamicResource FgText}" BorderBrush="{DynamicResource AccentBlue}">
                                             <MenuItem Header="📋 Copiar línea seleccionada" Click="MenuCopyLog_Click" />
                                         </ContextMenu>
                                     </ListBox.ContextMenu>
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="#8EA4BC" />
+                                            <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource FgMuted}" />
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
@@ -501,7 +566,7 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{DynamicResource StrChatAskLabel}" Foreground="#22D3EE" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,8,0" />
+                                <TextBlock Grid.Column="0" Text="{DynamicResource StrChatAskLabel}" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,8,0" />
                                 <TextBox x:Name="TxtChatInput"
                                          Grid.Column="1"
                                          Margin="0,0,8,0"
@@ -513,6 +578,7 @@
                                         Content="{DynamicResource StrBtnSendChat}"
                                         Background="#086F83"
                                         BorderBrush="#22D3EE"
+                                        Foreground="#FFFFFF"
                                         Margin="0,0,8,0"
                                         IsEnabled="False"
                                         Click="BtnSendChat_Click" />
@@ -546,18 +612,18 @@
                         <Border Grid.Row="0" Style="{StaticResource FeaturedCardPanel}" Margin="0,0,0,10">
                             <DockPanel>
                                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="10,0,0,0">
-                                    <Button x:Name="BtnOpenRouterPkce" Content="{DynamicResource StrBtnOpenRouter1Click}" Background="#086F83" BorderBrush="#22D3EE" Click="BtnOpenRouterPkce_Click" Margin="0,0,6,0" ToolTip="Abre tu navegador e importa automáticamente tu clave personal sin copiar ni pegar nada" />
-                                    <Button Content="{DynamicResource StrBtnGemini2Clicks}" Background="#1E3A5F" BorderBrush="#38BDF8" Click="BtnGuidedGemini_Click" Margin="0,0,6,0" ToolTip="Asistente visual guiado para conectar tu clave gratis de Google AI Studio sin saber programar" />
-                                    <Button Content="{DynamicResource StrBtnGroqFree}" Background="#059669" BorderBrush="#10B981" Click="BtnOpenGroq_Click" ToolTip="Abre Groq Console para obtener tu API Key gratuita de respuesta ultrarrápida (~0.4s)" />
+                                    <Button x:Name="BtnOpenRouterPkce" Content="{DynamicResource StrBtnOpenRouter1Click}" Background="#086F83" BorderBrush="#22D3EE" Foreground="#FFFFFF" Click="BtnOpenRouterPkce_Click" Margin="0,0,6,0" ToolTip="Abre tu navegador e importa automáticamente tu clave personal sin copiar ni pegar nada" />
+                                    <Button Content="{DynamicResource StrBtnGemini2Clicks}" Background="#1E3A5F" BorderBrush="#38BDF8" Foreground="#FFFFFF" Click="BtnGuidedGemini_Click" Margin="0,0,6,0" ToolTip="Asistente visual guiado para conectar tu clave gratis de Google AI Studio sin saber programar" />
+                                    <Button Content="{DynamicResource StrBtnGroqFree}" Background="#059669" BorderBrush="#10B981" Foreground="#FFFFFF" Click="BtnOpenGroq_Click" ToolTip="Abre Groq Console para obtener tu API Key gratuita de respuesta ultrarrápida (~0.4s)" />
                                 </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{DynamicResource StrAccountsHeroTitle}" Foreground="#22D3EE" FontWeight="Bold" FontSize="12.5" />
-                                    <TextBlock Text="{DynamicResource StrAccountsHeroSub}" Foreground="#B5D3E7" FontSize="11.5" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                    <TextBlock Text="{DynamicResource StrAccountsHeroTitle}" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" FontSize="12.5" />
+                                    <TextBlock Text="{DynamicResource StrAccountsHeroSub}" Foreground="{DynamicResource FgMuted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
 
-                        <ListView x:Name="LstAccounts" Grid.Row="1" Background="#0A121D" Foreground="#F1F5F9" BorderBrush="#182A3D" Margin="0,0,0,10" MouseDoubleClick="LstAccounts_MouseDoubleClick">
+                        <ListView x:Name="LstAccounts" Grid.Row="1" Background="{DynamicResource BgWell}" Foreground="{DynamicResource FgText}" BorderBrush="{DynamicResource BorderDark}" Margin="0,0,0,10" MouseDoubleClick="LstAccounts_MouseDoubleClick">
                             <ListView.View>
                                 <GridView>
                                     <GridViewColumn Header="{DynamicResource StrColOrder}" Width="48" DisplayMemberBinding="{Binding Priority}" />
@@ -582,24 +648,24 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Margin="0,0,8,0">
-                                        <TextBlock Text="{DynamicResource StrLblService}" Foreground="#8EA4BC" FontSize="11" Margin="0,0,0,3" />
+                                        <TextBlock Text="{DynamicResource StrLblService}" Foreground="{DynamicResource FgMuted}" FontSize="11" Margin="0,0,0,3" />
                                         <ComboBox x:Name="CmbNewProvider" DisplayMemberPath="FriendlyName" SelectedValuePath="Id" SelectionChanged="CmbNewProvider_SelectionChanged" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Margin="0,0,8,0">
-                                        <TextBlock Text="{DynamicResource StrLblAccName}" Foreground="#8EA4BC" FontSize="11" Margin="0,0,0,3" />
+                                        <TextBlock Text="{DynamicResource StrLblAccName}" Foreground="{DynamicResource FgMuted}" FontSize="11" Margin="0,0,0,3" />
                                         <TextBox x:Name="TxtNewLabel" Text="Groq LPU Gratis (~0.4s)" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Margin="0,0,8,0">
-                                        <TextBlock Text="{DynamicResource StrLblApiKey}" Foreground="#8EA4BC" FontSize="11" Margin="0,0,0,3" />
+                                        <TextBlock Text="{DynamicResource StrLblApiKey}" Foreground="{DynamicResource FgMuted}" FontSize="11" Margin="0,0,0,3" />
                                         <PasswordBox x:Name="PwdNewApiKey" ToolTip="Pegá tu API Key (queda oculta con puntos para cuidar tu privacidad)" />
                                     </StackPanel>
-                                    <Button x:Name="BtnAddAccount" Grid.Column="3" Content="{DynamicResource StrBtnAddAccount}" VerticalAlignment="Bottom" Background="#059669" BorderBrush="#10B981" Padding="14,6" Click="BtnAddAccount_Click" />
+                                    <Button x:Name="BtnAddAccount" Grid.Column="3" Content="{DynamicResource StrBtnAddAccount}" VerticalAlignment="Bottom" Background="#059669" BorderBrush="#10B981" Foreground="#FFFFFF" Padding="14,6" Click="BtnAddAccount_Click" />
                                     <Button x:Name="BtnCancelEdit" Grid.Column="4" Content="{DynamicResource StrBtnCancel}" VerticalAlignment="Bottom" Visibility="Collapsed" Margin="6,0,0,0" Click="BtnCancelEdit_Click" />
                                 </Grid>
 
                                 <Expander x:Name="ExpAccountAdvanced" Margin="0,10,0,0" IsExpanded="False">
                                     <Expander.Header>
-                                        <TextBlock Text="{DynamicResource StrExpAccountAdv}" Foreground="#8EA4BC" FontSize="11.5" />
+                                        <TextBlock Text="{DynamicResource StrExpAccountAdv}" Foreground="{DynamicResource FgMuted}" FontSize="11.5" />
                                     </Expander.Header>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -610,14 +676,14 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="175" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{DynamicResource StrLblModel}" Foreground="#8EA4BC" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Grid.Column="0" Text="{DynamicResource StrLblModel}" Foreground="{DynamicResource FgMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                         <TextBox x:Name="TxtNewModel" Grid.Column="1" Margin="0,0,12,0" Text="meta-llama/llama-4-scout-17b-16e-instruct" />
-                                        <TextBlock Grid.Column="2" Text="{DynamicResource StrLblCustomUrl}" Foreground="#8EA4BC" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Grid.Column="2" Text="{DynamicResource StrLblCustomUrl}" Foreground="{DynamicResource FgMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                         <TextBox x:Name="TxtNewBaseUrl"
                                                  Grid.Column="3"
                                                  Margin="0,0,12,0"
                                                  ToolTip="Solo si usás un servidor HTTPS propio o Ollama local (http://localhost:11434/v1). Dejar vacío para usar el oficial." />
-                                        <TextBlock Grid.Column="4" Text="{DynamicResource StrLblVisionMode}" Foreground="#8EA4BC" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Grid.Column="4" Text="{DynamicResource StrLblVisionMode}" Foreground="{DynamicResource FgMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                         <ComboBox x:Name="CmbNewVisionOverride"
                                                   Grid.Column="5"
                                                   SelectedIndex="0"
@@ -637,7 +703,7 @@
                             <Button x:Name="BtnEditAccount" Content="{DynamicResource StrBtnEditAcc}" Click="BtnEditAccount_Click" Margin="0,0,6,0" />
                             <Button Content="{DynamicResource StrBtnToggleAcc}" Click="BtnToggleAccount_Click" Margin="0,0,6,0" />
                             <Button x:Name="BtnTestAccount" Content="{DynamicResource StrBtnTestAcc}" Click="BtnTestAccount_Click" Margin="0,0,6,0" />
-                            <Button Content="{DynamicResource StrBtnDelete}" Background="#7F1D1D" BorderBrush="#EF4444" Click="BtnDeleteAccount_Click" />
+                            <Button Content="{DynamicResource StrBtnDelete}" Background="#7F1D1D" BorderBrush="#EF4444" Foreground="#FFFFFF" Click="BtnDeleteAccount_Click" />
                         </StackPanel>
                     </Grid>
                 </TabItem>
@@ -657,10 +723,11 @@
 
                         <DockPanel Grid.Row="0" Margin="0,0,0,10">
                             <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                                <TextBlock Text="{DynamicResource StrLblGameCartridge}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#22D3EE" Margin="0,0,8,0" />
+                                <TextBlock Text="{DynamicResource StrLblGameCartridge}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource AccentBlue}" Margin="0,0,8,0" />
                                 <ComboBox x:Name="CmbRulesGame" Width="250" DisplayMemberPath="DisplayName" SelectedValuePath="GameId" SelectionChanged="CmbRulesGame_SelectionChanged" />
+                                <Button x:Name="BtnOpenCommunityHub" Content="{DynamicResource StrBtnCommunityHub}" Margin="10,0,0,0" Padding="10,4" FontSize="11.5" Click="BtnOpenCommunityHub_Click" ToolTip="Explora, descarga, vota (👍/👎) o comparte paquetes .hudpack y modelos entrenados de la comunidad." />
                             </StackPanel>
-                            <TextBlock x:Name="LblRulesCount" DockPanel.Dock="Right" Text="0 / 600" Foreground="#8EA4BC" VerticalAlignment="Center" />
+                            <TextBlock x:Name="LblRulesCount" DockPanel.Dock="Right" Text="0 / 600" Foreground="{DynamicResource FgMuted}" VerticalAlignment="Center" />
                         </DockPanel>
 
                         <Border Grid.Row="1" Style="{StaticResource CardPanel}" Padding="10" Margin="0,0,0,10">
@@ -674,20 +741,20 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{DynamicResource StrNewGameTitle}" Foreground="#22D3EE" FontWeight="Bold" VerticalAlignment="Center" Margin="2,0,12,0" />
-                                <TextBlock Grid.Column="1" Text="{DynamicResource StrLblNameShort}" Foreground="#8EA4BC" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Grid.Column="0" Text="{DynamicResource StrNewGameTitle}" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" VerticalAlignment="Center" Margin="2,0,12,0" />
+                                <TextBlock Grid.Column="1" Text="{DynamicResource StrLblNameShort}" Foreground="{DynamicResource FgMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBox x:Name="TxtNewProfName" Grid.Column="2" Margin="0,0,10,0" ToolTip="Nombre del juego (ej: Apex Legends, Fortnite)" />
-                                <TextBlock Grid.Column="3" Text="{DynamicResource StrLblExeFile}" Foreground="#8EA4BC" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Grid.Column="3" Text="{DynamicResource StrLblExeFile}" Foreground="{DynamicResource FgMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBox x:Name="TxtNewProfExe" Grid.Column="4" Margin="0,0,6,0" ToolTip="Nombre del archivo del juego (ej: r5apex.exe) o usá 'Elegir .exe'" />
                                 <Button x:Name="BtnBrowseNewExe" Grid.Column="5" Content="{DynamicResource StrBtnBrowseExe}" Margin="0,0,8,0" Click="BtnBrowseNewExe_Click" ToolTip="Buscá el .exe del juego en tu PC sin tener que escribirlo" />
-                                <Button x:Name="BtnCreateProfile" Grid.Column="6" Content="{DynamicResource StrBtnAddProfile}" Background="#059669" BorderBrush="#10B981" Click="BtnCreateProfile_Click" />
+                                <Button x:Name="BtnCreateProfile" Grid.Column="6" Content="{DynamicResource StrBtnAddProfile}" Background="#059669" BorderBrush="#10B981" Foreground="#FFFFFF" Click="BtnCreateProfile_Click" />
                             </Grid>
                         </Border>
 
                         <StackPanel Grid.Row="2" Margin="0,0,0,8">
-                            <TextBlock Text="{DynamicResource StrLblCustomRulesPrompt}" Foreground="#CBD5E1" FontWeight="SemiBold" Margin="0,0,0,6" />
+                            <TextBlock Text="{DynamicResource StrLblCustomRulesPrompt}" Foreground="{DynamicResource FgText}" FontWeight="SemiBold" Margin="0,0,0,6" />
                             <WrapPanel>
-                                <TextBlock Text="{DynamicResource StrLblQuickIdeas}" Foreground="#5C738A" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,4" />
+                                <TextBlock Text="{DynamicResource StrLblQuickIdeas}" Foreground="{DynamicResource FgMuted}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,4" />
                                 <Button Style="{StaticResource ChipButton}" Content="+ Sé breve, solo jugadas clave" Tag="Sé breve y directo: avisame solo en jugadas clave." Margin="0,0,6,4" Click="BtnPromptChip_Click" />
                                 <Button Style="{StaticResource ChipButton}" Content="+ Controlar recursos / boost" Tag="Avisame cuando esté bajo de recursos, vida o boost." Margin="0,0,6,4" Click="BtnPromptChip_Click" />
                                 <Button Style="{StaticResource ChipButton}" Content="+ Cuidar posicionamiento" Tag="Recordame cuidar el posicionamiento y no regalar ventaja." Margin="0,0,0,4" Click="BtnPromptChip_Click" />
@@ -707,7 +774,7 @@
 
                         <Expander Grid.Row="4" Margin="0,8,0,0" IsExpanded="False">
                             <Expander.Header>
-                                <TextBlock Text="{DynamicResource StrExpGameTech}" Foreground="#8EA4BC" FontSize="11.5" />
+                                <TextBlock Text="{DynamicResource StrExpGameTech}" Foreground="{DynamicResource FgMuted}" FontSize="11.5" />
                             </Expander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -718,11 +785,11 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="55" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{DynamicResource StrLblExeList}" Foreground="#8EA4BC" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Grid.Column="0" Text="{DynamicResource StrLblExeList}" Foreground="{DynamicResource FgMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBox x:Name="TxtProfileExes" Grid.Column="1" Margin="0,0,12,0" ToolTip="Ejecutables del juego separados por coma" />
-                                <TextBlock Grid.Column="2" Text="{DynamicResource StrLblCooldown}" Foreground="#8EA4BC" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Grid.Column="2" Text="{DynamicResource StrLblCooldown}" Foreground="{DynamicResource FgMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBox x:Name="TxtProfileCooldown" Grid.Column="3" Margin="0,0,12,0" ToolTip="Segundos mínimos entre consejos automáticos (1 a 120)" />
-                                <TextBlock Grid.Column="4" Text="{DynamicResource StrLblPhash}" Foreground="#8EA4BC" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Grid.Column="4" Text="{DynamicResource StrLblPhash}" Foreground="{DynamicResource FgMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBox x:Name="TxtProfilePhash" Grid.Column="5" ToolTip="Menor número = reacciona ante cambios más chicos en pantalla (recomendado: 6 a 10)" />
                             </Grid>
                         </Expander>
@@ -734,19 +801,19 @@
                                         <Button Content="{DynamicResource StrBtnOpenMemFolder}" Padding="10,4" FontSize="11.5" Margin="0,0,6,0" Click="BtnOpenGameMemory_Click" ToolTip="Abre la carpeta con los resúmenes Markdown por juego e índice INDEX.md" />
                                         <Button x:Name="BtnResetGameMemory" Content="{DynamicResource StrBtnClearGameMem}" Padding="10,4" FontSize="11.5" Click="BtnResetGameMemory_Click" ToolTip="Borra los patrones repetidos guardados en las últimas partidas de este juego" />
                                     </StackPanel>
-                                    <TextBlock x:Name="LblRollingMemorySummary" Text="🧠 Memoria del coach: sin partidas registradas aún (se actualiza sola al jugar)." Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" />
+                                    <TextBlock x:Name="LblRollingMemorySummary" Text="🧠 Memoria del coach: sin partidas registradas aún (se actualiza sola al jugar)." Foreground="{DynamicResource FgText}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" />
                                 </DockPanel>
                                 <Border Height="1" Background="#162A3E" Margin="0,7,0,7" />
                                 <DockPanel>
                                     <Button x:Name="BtnResetGameLeaks" DockPanel.Dock="Right" Content="{DynamicResource StrBtnResetLeaks}" Padding="10,4" FontSize="11" Click="BtnResetGameLeaks_Click" ToolTip="Reinicia los contadores medibles de errores repetidos (Hoy vs Anterior)" />
-                                    <TextBlock x:Name="LblLeaksSummary" Text="📉 Fugas medibles (Hoy vs Anterior): sin errores tácticos repetidos detectados aún." Foreground="#93C5FD" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" />
+                                    <TextBlock x:Name="LblLeaksSummary" Text="📉 Fugas medibles (Hoy vs Anterior): sin errores tácticos repetidos detectados aún." Foreground="{DynamicResource AccentBlue}" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" />
                                 </DockPanel>
                             </StackPanel>
                         </Border>
 
                         <DockPanel Grid.Row="6" Margin="0,10,0,0">
-                            <Button x:Name="BtnDeleteProfile" DockPanel.Dock="Left" Content="{DynamicResource StrBtnDeleteProfile}" Background="#7F1D1D" BorderBrush="#EF4444" Click="BtnDeleteProfile_Click" />
-                            <Button x:Name="BtnSaveRules" Content="{DynamicResource StrBtnSaveRules}" HorizontalAlignment="Right" Background="#086F83" BorderBrush="#22D3EE" Padding="14,6" Click="BtnSaveRules_Click" />
+                            <Button x:Name="BtnDeleteProfile" DockPanel.Dock="Left" Content="{DynamicResource StrBtnDeleteProfile}" Background="#7F1D1D" BorderBrush="#EF4444" Foreground="#FFFFFF" Click="BtnDeleteProfile_Click" />
+                            <Button x:Name="BtnSaveRules" Content="{DynamicResource StrBtnSaveRules}" HorizontalAlignment="Right" Background="#086F83" BorderBrush="#22D3EE" Foreground="#FFFFFF" Padding="14,6" Click="BtnSaveRules_Click" />
                         </DockPanel>
                     </Grid>
                 </TabItem>
@@ -765,8 +832,8 @@
                                 <Button x:Name="BtnRefreshHistory" Content="{DynamicResource StrBtnRefreshHistory}" Padding="10,5" Click="BtnRefreshHistory_Click" />
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="{DynamicResource StrHistoryHeader}" Foreground="#22D3EE" FontWeight="Bold" FontSize="13.5" />
-                                <TextBlock Text="{DynamicResource StrHistorySubtitle}" Foreground="#8EA4BC" FontSize="11.5" Margin="0,2,0,0" />
+                                <TextBlock Text="{DynamicResource StrHistoryHeader}" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" FontSize="13.5" />
+                                <TextBlock Text="{DynamicResource StrHistorySubtitle}" Foreground="{DynamicResource FgMuted}" FontSize="11.5" Margin="0,2,0,0" />
                             </StackPanel>
                         </DockPanel>
 
@@ -790,22 +857,22 @@
                                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                                             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                                                 <Button Content="{DynamicResource StrBtnOpenReviews}" Padding="8,3" FontSize="11" Margin="0,0,6,0" Click="BtnOpenReviews_Click" />
-                                                <Button x:Name="BtnDeleteReview" Content="{DynamicResource StrBtnDeleteReview}" Padding="8,3" FontSize="11" Background="#7F1D1D" BorderBrush="#EF4444" IsEnabled="False" Click="BtnDeleteReview_Click" />
+                                                <Button x:Name="BtnDeleteReview" Content="{DynamicResource StrBtnDeleteReview}" Padding="8,3" FontSize="11" Background="#7F1D1D" BorderBrush="#EF4444" Foreground="#FFFFFF" IsEnabled="False" Click="BtnDeleteReview_Click" />
                                             </StackPanel>
-                                            <TextBlock Text="{DynamicResource StrHistoryReviewsTitle}" Foreground="#CBD5E1" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource StrHistoryReviewsTitle}" Foreground="{DynamicResource FgText}" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <ListBox x:Name="LstHistoryReviews"
-                                                 Background="#060A10"
-                                                 BorderBrush="#1A2C40"
+                                                 Background="{DynamicResource BgWell}"
+                                                 BorderBrush="{DynamicResource BorderDark}"
                                                  BorderThickness="1"
-                                                 Foreground="#F1F5F9"
+                                                 Foreground="{DynamicResource FgText}"
                                                  SelectionChanged="LstHistoryReviews_SelectionChanged">
                                             <ListBox.ItemTemplate>
                                                 <DataTemplate>
                                                     <StackPanel Margin="4,4,4,4">
-                                                        <TextBlock Text="{Binding Title}" Foreground="#F8FAFC" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
-                                                        <TextBlock Text="{Binding TimestampLabel}" Foreground="#22D3EE" FontFamily="Consolas" FontSize="10.5" Margin="0,1,0,0" />
-                                                        <TextBlock Text="{Binding PreviewLine}" Foreground="#8EA4BC" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                                        <TextBlock Text="{Binding Title}" Foreground="{DynamicResource FgText}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding TimestampLabel}" Foreground="{DynamicResource AccentBlue}" FontFamily="Consolas" FontSize="10.5" Margin="0,1,0,0" />
+                                                        <TextBlock Text="{Binding PreviewLine}" Foreground="{DynamicResource FgMuted}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                                                     </StackPanel>
                                                 </DataTemplate>
                                             </ListBox.ItemTemplate>
@@ -815,15 +882,15 @@
 
                                 <Border Grid.Row="2" Style="{StaticResource CardPanel}">
                                     <DockPanel>
-                                        <TextBlock x:Name="LblHistoryReaderTitle" DockPanel.Dock="Top" Text="📖 Lector de Resumen" Foreground="#22D3EE" FontWeight="Bold" FontSize="12" Margin="0,0,0,6" />
+                                        <TextBlock x:Name="LblHistoryReaderTitle" DockPanel.Dock="Top" Text="📖 Lector de Resumen" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" FontSize="12" Margin="0,0,0,6" />
                                         <TextBox x:Name="TxtHistoryReviewViewer"
                                                  IsReadOnly="True"
                                                  AcceptsReturn="True"
                                                  TextWrapping="Wrap"
                                                  VerticalScrollBarVisibility="Auto"
-                                                 Background="#060A10"
-                                                 BorderBrush="#1A2C40"
-                                                 Foreground="#CBD5E1"
+                                                 Background="{DynamicResource BgWell}"
+                                                 BorderBrush="{DynamicResource BorderDark}"
+                                                 Foreground="{DynamicResource FgText}"
                                                  FontFamily="Segoe UI"
                                                  FontSize="12.2"
                                                  Padding="9"
@@ -842,7 +909,7 @@
 
                                 <Border Grid.Row="0" Style="{StaticResource FeaturedCardPanel}">
                                     <StackPanel>
-                                        <TextBlock Text="{DynamicResource StrHistoryLeaksTitle}" Foreground="#22D3EE" FontWeight="Bold" FontSize="12" Margin="0,0,0,8" />
+                                        <TextBlock Text="{DynamicResource StrHistoryLeaksTitle}" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" FontSize="12" Margin="0,0,0,8" />
                                         <StackPanel x:Name="HistoryLeaksBarsHost" />
                                     </StackPanel>
                                 </Border>
@@ -853,7 +920,7 @@
                                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                                             <TextBlock x:Name="TxtHistoryRollingDetails"
                                                        Text="Jugá al menos una partida y generá un resumen post-partida para ver tu evolución."
-                                                       Foreground="#CBD5E1"
+                                                       Foreground="{DynamicResource FgText}"
                                                        FontSize="12"
                                                        TextWrapping="Wrap" />
                                         </ScrollViewer>
@@ -875,10 +942,49 @@
                         <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
                             <StackPanel MaxWidth="850" HorizontalAlignment="Left">
 
+                                <!-- Card 0: Accessibility, Visual Contrast & Simple Non-Technical Mode (WCAG 2.1 AA/AAA) -->
+                                <Border Style="{StaticResource FeaturedCardPanel}" Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <TextBlock Text="{DynamicResource StrSettingsAccessCard}" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" FontSize="13" Margin="0,0,0,4" />
+                                        <TextBlock Text="{DynamicResource StrSettingsAccessDesc}" Foreground="{DynamicResource FgMuted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="220" />
+                                                <ColumnDefinition Width="360" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="38" />
+                                                <RowDefinition Height="38" />
+                                            </Grid.RowDefinitions>
+
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource StrLblUiTheme}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CmbUiTheme" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Tema visual y nivel de contraste" SelectionChanged="CmbUiTheme_SelectionChanged">
+                                                <ComboBoxItem Content="{DynamicResource StrCmbThemeModernDark}" Tag="modern_dark" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbThemeHcDark}" Tag="high_contrast_dark" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbThemeHcLight}" Tag="high_contrast_light" />
+                                            </ComboBox>
+
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource StrLblUiFontScale}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CmbUiFontScale" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Tamaño de texto e interfaz" SelectionChanged="CmbUiFontScale_SelectionChanged">
+                                                <ComboBoxItem Content="100% (Normal)" Tag="1.0" />
+                                                <ComboBoxItem Content="115% (Grande / Large)" Tag="1.15" />
+                                                <ComboBoxItem Content="130% (Muy grande / XL)" Tag="1.30" />
+                                                <ComboBoxItem Content="150% (Máximo / XXL)" Tag="1.50" />
+                                            </ComboBox>
+                                        </Grid>
+
+                                        <WrapPanel Margin="0,10,0,4">
+                                            <CheckBox x:Name="ChkSimpleUiMode" Content="{DynamicResource StrChkSimpleUiMode}" Margin="0,0,18,6" Checked="AccessibilityCheckboxChanged" Unchecked="AccessibilityCheckboxChanged" ToolTip="Muestra una interfaz limpia sin tecnicismos con guía paso a paso para empezar en segundos." />
+                                            <CheckBox x:Name="ChkSpeakUiAnnouncements" Content="{DynamicResource StrChkSpeakUiAnnouncements}" Margin="0,0,0,6" Checked="AccessibilityCheckboxChanged" Unchecked="AccessibilityCheckboxChanged" ToolTip="Lee en voz alta los cambios de pantalla y avisos de HUDMind (además de Narrator/NVDA)." />
+                                        </WrapPanel>
+                                        <TextBlock Text="{DynamicResource StrLblAccessShortcuts}" Foreground="{DynamicResource FgMuted}" FontSize="11" FontFamily="Consolas" />
+                                    </StackPanel>
+                                </Border>
+
                                 <!-- Card 1: Player Profile & Coach Personality -->
                                 <Border Style="{StaticResource CardPanel}" Margin="0,0,0,10">
                                     <StackPanel>
-                                        <TextBlock Text="{DynamicResource StrSettingsLevelCard}" Foreground="#22D3EE" FontWeight="Bold" FontSize="12.5" Margin="0,0,0,10" />
+                                        <TextBlock Text="{DynamicResource StrSettingsLevelCard}" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" FontSize="12.5" Margin="0,0,0,10" />
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="220" />
@@ -958,6 +1064,10 @@
                                                 <ComboBoxItem Content="🔫 CS2 · Entry Fragger" Tag="cs2_entry" />
                                                 <ComboBoxItem Content="🎯 CS2 · AWPer" Tag="cs2_awp" />
                                                 <ComboBoxItem Content="🛡️ CS2 · Anchor / IGL" Tag="cs2_anchor" />
+                                                <ComboBoxItem Content="🏰 AoE2:DE · 20-Pop Scouts Rush" Tag="aoe2_scouts" />
+                                                <ComboBoxItem Content="🏹 AoE2:DE · 21-Pop Arqueros" Tag="aoe2_archers" />
+                                                <ComboBoxItem Content="👑 AoE2:DE · 26+2 Fast Castle Boom" Tag="aoe2_fast_castle" />
+                                                <ComboBoxItem Content="⚔️ AoE2:DE · Men-at-Arms → Arqueros" Tag="aoe2_maa" />
                                                 <ComboBoxItem Content="⚡ Valorant · Duelista" Tag="val_duelist" />
                                                 <ComboBoxItem Content="🌫️ Valorant · Control / Sentinela" Tag="val_controller" />
                                                 <ComboBoxItem Content="🌲 LoL · Jungla" Tag="lol_jungle" />
@@ -968,16 +1078,16 @@
 
                                         <Expander Margin="0,10,0,0" IsExpanded="False">
                                             <Expander.Header>
-                                                <TextBlock Text="{DynamicResource StrExpSoulMd}" Foreground="#8EA4BC" FontSize="11.5" />
+                                                <TextBlock Text="{DynamicResource StrExpSoulMd}" Foreground="{DynamicResource FgMuted}" FontSize="11.5" />
                                             </Expander.Header>
                                             <StackPanel Margin="0,6,0,0">
                                                 <DockPanel Margin="0,0,0,4">
                                                     <Button DockPanel.Dock="Right" Content="{DynamicResource StrBtnOpenMdFiles}" Padding="9,3" FontSize="11" Click="BtnOpenSoulFolder_Click" ToolTip="Abre la carpeta config/ para editar o compartir coach_soul.md y player_profile.md" />
-                                                    <TextBlock Text="{DynamicResource StrLblSoulDesc}" Foreground="#CBD5E1" FontSize="11.5" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{DynamicResource StrLblSoulDesc}" Foreground="{DynamicResource FgText}" FontSize="11.5" VerticalAlignment="Center" />
                                                 </DockPanel>
                                                 <TextBox x:Name="TxtCoachSoul" Height="64" MaxLength="700" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8" />
 
-                                                <TextBlock Text="{DynamicResource StrLblProfileDesc}" Foreground="#CBD5E1" FontSize="11.5" Margin="0,0,0,4" />
+                                                <TextBlock Text="{DynamicResource StrLblProfileDesc}" Foreground="{DynamicResource FgText}" FontSize="11.5" Margin="0,0,0,4" />
                                                 <TextBox x:Name="TxtPlayerProfile" Height="56" MaxLength="700" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
                                             </StackPanel>
                                         </Expander>
@@ -995,7 +1105,7 @@
                                         <!-- Reusable Vector Spectrum Bar echoing cyber-tactical HUD audio aesthetics -->
                                         <DockPanel Margin="0,0,0,10">
                                             <Border DockPanel.Dock="Right" Background="#071B19" BorderBrush="#134E4A" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="10,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="Anti-Click + Catmull-Rom 24kHz" Foreground="#6EE7B7" FontFamily="Consolas" FontSize="10.5" FontWeight="SemiBold" />
+                                                <TextBlock Text="85Hz HPF + AGC + Anti-Click 24kHz" Foreground="#6EE7B7" FontFamily="Consolas" FontSize="10.5" FontWeight="SemiBold" />
                                             </Border>
                                             <controls:AudioWaveformControl x:Name="SettingsVoiceWave" />
                                         </DockPanel>
@@ -1007,6 +1117,8 @@
                                                 <ColumnDefinition Width="80" />
                                             </Grid.ColumnDefinitions>
                                             <Grid.RowDefinitions>
+                                                <RowDefinition Height="36" />
+                                                <RowDefinition Height="36" />
                                                 <RowDefinition Height="36" />
                                                 <RowDefinition Height="36" />
                                                 <RowDefinition Height="36" />
@@ -1063,9 +1175,25 @@
 
                                             <TextBlock Grid.Row="8" Grid.Column="0" Text="{DynamicResource StrLblVoiceVol}" VerticalAlignment="Center" />
                                             <Slider x:Name="SldVolume" Grid.Row="8" Grid.Column="1" Minimum="0" Maximum="1" TickFrequency="0.05" VerticalAlignment="Center" ValueChanged="SldVolume_ValueChanged" />
-                                            <TextBlock x:Name="LblVolumePct" Grid.Row="8" Grid.Column="2" Text="75%" Foreground="#22D3EE" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0" />
+                                            <TextBlock x:Name="LblVolumePct" Grid.Row="8" Grid.Column="2" Text="75%" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0" />
+
+                                            <TextBlock Grid.Row="9" Grid.Column="0" Text="{DynamicResource StrLblAudioEnv}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CmbAudioEnvironment" Grid.Row="9" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Entorno de audio auriculares o parlantes">
+                                                <ComboBoxItem Content="{DynamicResource StrCmbAudioEnvAuto}" Tag="auto" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbAudioEnvHeadset}" Tag="headset" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbAudioEnvSpeakers}" Tag="speakers" />
+                                            </ComboBox>
+
+                                            <TextBlock Grid.Row="10" Grid.Column="0" Text="{DynamicResource StrLblMicSens}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CmbMicSensitivity" Grid.Row="10" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Sensibilidad del micrófono">
+                                                <ComboBoxItem Content="{DynamicResource StrCmbMicSensAuto}" Tag="auto" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbMicSensHigh}" Tag="high" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbMicSensNormal}" Tag="normal" />
+                                                <ComboBoxItem Content="{DynamicResource StrCmbMicSensLow}" Tag="low" />
+                                            </ComboBox>
                                         </Grid>
                                         <CheckBox x:Name="ChkEnableAudioCues" Content="{DynamicResource StrChkAudioCues}" Margin="0,8,0,0" ToolTip="Emite un tono sutil al usar atajos (silenciado en modo Solo Texto)." />
+                                        <CheckBox x:Name="ChkEnableMicNoiseFilter" Content="{DynamicResource StrChkMicNoiseFilter}" Margin="0,6,0,0" ToolTip="Filtra zumbidos graves de ventilador (&lt;85 Hz) y nivela automáticamente micrófonos suaves (desactívalo si ya usas NVIDIA Broadcast)." />
                                     </StackPanel>
                                 </Border>
 
@@ -1077,16 +1205,20 @@
                                                 <Button x:Name="BtnToggleOverlayDrag" Content="{DynamicResource StrBtnMoveOverlay}" Padding="10,4" Margin="0,0,8,0" Click="BtnToggleOverlayDrag_Click" ToolTip="Desbloquea el cartel para arrastrarlo con el mouse a cualquier punto de tus monitores" />
                                                 <Button x:Name="BtnPreviewOverlay" AutomationProperties.AutomationId="BtnPreviewOverlay" Content="{DynamicResource StrBtnPreviewOverlay}" Padding="10,4" Click="BtnPreviewOverlay_Click" />
                                             </StackPanel>
-                                            <TextBlock Text="{DynamicResource StrSettingsOverlayCard}" Foreground="#22D3EE" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource StrSettingsOverlayCard}" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <WrapPanel Margin="0,0,0,8">
-                                            <CheckBox x:Name="ChkEnableOverlay" Content="{DynamicResource StrChkEnableOverlay}" Margin="0,0,20,6" />
+                                            <CheckBox x:Name="ChkEnableOverlay" Content="{DynamicResource StrChkEnableOverlay}" Margin="0,0,20,6" Checked="OverlayCheckboxSettingChanged" Unchecked="OverlayCheckboxSettingChanged" />
                                             <CheckBox x:Name="ChkOverlayFollowMonitor" Content="{DynamicResource StrChkFollowMonitor}" Margin="0,0,20,6" ToolTip="Reubica automáticamente el cartel al monitor donde estés jugando." />
+                                            <CheckBox x:Name="ChkOverlayExcludeCapture" Content="{DynamicResource StrChkExcludeCapture}" Margin="0,0,20,6" Checked="OverlayCheckboxSettingChanged" Unchecked="OverlayCheckboxSettingChanged" ToolTip="Aplica SetWindowDisplayAffinity (WDA_EXCLUDEFROMCAPTURE) sobre la ventana de HUDMind para que la IA no capture su propio overlay." />
+                                            <CheckBox x:Name="ChkShowPinnedHudWidgets" Content="{DynamicResource StrChkPinnedWidgets}" Margin="0,0,20,6" Checked="OverlayCheckboxSettingChanged" Unchecked="OverlayCheckboxSettingChanged" ToolTip="Mantiene visibles sobre el juego tus textos fijos, indicadores y checklists incluso cuando el coach está en silencio." />
+                                            <CheckBox x:Name="ChkEnableGpuAcceleration" Content="{DynamicResource StrChkGpuAcceleration}" Margin="0,0,20,6" Checked="OverlayCheckboxSettingChanged" Unchecked="OverlayCheckboxSettingChanged" ToolTip="Activa renderizado acelerado por GPU (Direct3D WPF) y buffer de video/frames de mayor frecuencia (45s / 15 Hz) sin perder seguridad Anti-Cheat." />
+                                            <CheckBox x:Name="ChkEnableLocalHudVision" Content="{DynamicResource StrChkLocalHudVision}" Margin="0,0,20,6" Checked="OverlayCheckboxSettingChanged" Unchecked="OverlayCheckboxSettingChanged" ToolTip="Analiza píxeles del HUD localmente (&lt;1 ms, pasivo) para estimar indicadores como el boost de Rocket League incluso sin relays externos." />
                                             <CheckBox x:Name="ChkEnableCompanionHud" Content="{DynamicResource StrChkCompanion}" Margin="0,0,20,6" Checked="CompanionHudSettingChanged" Unchecked="CompanionHudSettingChanged" ToolTip="Inicia un mini HUD web local (0% GPU, 0% riesgo anti-cheat) para verlo en otro monitor, OBS Browser Source o el celular." />
                                             <CheckBox x:Name="ChkCompanionLan" Content="{DynamicResource StrChkCompanionLan}" Margin="0,0,20,6" Checked="CompanionHudSettingChanged" Unchecked="CompanionHudSettingChanged" ToolTip="Habilita acceso por red Wi-Fi local usando una URL con clave temporal de sesión." />
                                             <CheckBox x:Name="ChkEnableInGameOverlayBridge" Content="{DynamicResource StrChkExternalBridge}" Margin="0,0,0,6" Checked="InGameOverlayBridgeSettingChanged" Unchecked="InGameOverlayBridgeSettingChanged" ToolTip="Reenvía callouts finales vía WebSocket local (127.0.0.1 RCON) a puentes/mods compatibles del propio juego para ver avisos dentro de pantalla completa exclusiva sin hooks." />
                                         </WrapPanel>
-                                        <Border x:Name="CompanionUrlBar" Visibility="Collapsed" Background="#07101B" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+                                        <Border x:Name="CompanionUrlBar" Visibility="Collapsed" Background="{DynamicResource BgWell}" BorderBrush="{DynamicResource BorderDark}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
                                             <DockPanel LastChildFill="True">
                                                 <Border x:Name="BorderCompanionQr" DockPanel.Dock="Right" Visibility="Collapsed" Background="#FFFFFF" CornerRadius="4" Padding="4" Margin="10,0,0,0" ToolTip="Escaneá este QR con tu celular en la misma Wi-Fi para abrir el Companion HUD sin tipear nada">
                                                     <Image x:Name="ImgCompanionQr" Width="92" Height="92" RenderOptions.BitmapScalingMode="NearestNeighbor" SnapsToDevicePixels="True" />
@@ -1096,10 +1228,10 @@
                                                         <Button DockPanel.Dock="Right" Content="🌐 Abrir" Padding="9,4" Margin="6,0,0,0" Click="BtnOpenCompanionUrl_Click" ToolTip="Abre el HUD Companion en tu navegador" />
                                                         <Button DockPanel.Dock="Right" Content="📺 URL OBS" Padding="9,4" Margin="6,0,0,0" Click="BtnCopyCompanionObsUrl_Click" ToolTip="Copia la URL transparente (?mode=obs) ideal para OBS Browser Source" />
                                                         <Button DockPanel.Dock="Right" Content="📋 Copiar" Padding="9,4" Margin="6,0,0,0" Click="BtnCopyCompanionUrl_Click" />
-                                                        <TextBlock DockPanel.Dock="Left" Text="URL Companion:" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                                        <TextBox x:Name="TxtCompanionUrl" IsReadOnly="True" BorderThickness="0" Background="Transparent" Foreground="#22D3EE" FontFamily="Consolas" FontSize="11.5" VerticalAlignment="Center" />
+                                                        <TextBlock DockPanel.Dock="Left" Text="URL Companion:" Foreground="{DynamicResource FgMuted}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                        <TextBox x:Name="TxtCompanionUrl" IsReadOnly="True" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource AccentBlue}" FontFamily="Consolas" FontSize="11.5" VerticalAlignment="Center" />
                                                     </DockPanel>
-                                                    <TextBlock x:Name="TxtCompanionQrHint" Visibility="Collapsed" Text="📱 Escaneá el QR con tu celular (misma Wi-Fi) o usá '📺 URL OBS' para overlay transparente en OBS." Foreground="#64748B" FontSize="10.5" Margin="0,5,0,0" TextWrapping="Wrap" />
+                                                    <TextBlock x:Name="TxtCompanionQrHint" Visibility="Collapsed" Text="📱 Escaneá el QR con tu celular (misma Wi-Fi) o usá '📺 URL OBS' para overlay transparente en OBS." Foreground="{DynamicResource FgMuted}" FontSize="10.5" Margin="0,5,0,0" TextWrapping="Wrap" />
                                                 </StackPanel>
                                             </DockPanel>
                                         </Border>
@@ -1147,12 +1279,81 @@
 
                                             <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource StrLblOverlaySize}" VerticalAlignment="Center" />
                                             <Slider x:Name="SldOverlayScale" Grid.Row="4" Grid.Column="1" Minimum="0.75" Maximum="1.45" TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="SldOverlayVisual_ValueChanged" />
-                                            <TextBlock x:Name="LblOverlayScale" Grid.Row="4" Grid.Column="2" Text="100%" Foreground="#22D3EE" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0" />
+                                            <TextBlock x:Name="LblOverlayScale" Grid.Row="4" Grid.Column="2" Text="100%" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0" />
 
                                             <TextBlock Grid.Row="5" Grid.Column="0" Text="{DynamicResource StrLblOverlayOpacity}" VerticalAlignment="Center" ToolTip="Regulá qué tan translúcida es la caja (0% = transparente, texto siempre nítido)" />
                                             <Slider x:Name="SldOverlayOpacity" Grid.Row="5" Grid.Column="1" Minimum="0.00" Maximum="0.95" TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="SldOverlayVisual_ValueChanged" />
-                                            <TextBlock x:Name="LblOverlayOpacity" Grid.Row="5" Grid.Column="2" Text="55%" Foreground="#22D3EE" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0" />
+                                            <TextBlock x:Name="LblOverlayOpacity" Grid.Row="5" Grid.Column="2" Text="55%" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0" />
                                         </Grid>
+
+                                        <!-- Modular Pinned In-Game Texts & Widgets Manager (0% GPU, Anti-Cheat Safe) -->
+                                        <Border Background="{DynamicResource BgWell}" BorderBrush="{DynamicResource BorderDark}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,12,0,0">
+                                            <StackPanel>
+                                                <TextBlock Text="{DynamicResource StrHudWidgetsSection}" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" FontSize="11.5" />
+                                                <TextBlock Text="{DynamicResource StrHudWidgetsSub}" Foreground="{DynamicResource FgMuted}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,8" />
+
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="180" />
+                                                        <ColumnDefinition Width="165" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="115" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                                        <TextBlock Text="{DynamicResource StrLblWidgetKind}" Foreground="{DynamicResource FgMuted}" FontSize="10.5" Margin="0,0,0,3" />
+                                                        <ComboBox x:Name="CmbWidgetKind" SelectedIndex="0">
+                                                            <ComboBoxItem Content="{DynamicResource StrCmbWKindText}" Tag="PinnedText" />
+                                                            <ComboBoxItem Content="{DynamicResource StrCmbWKindBadge}" Tag="MetricBadge" />
+                                                            <ComboBoxItem Content="{DynamicResource StrCmbWKindChecklist}" Tag="Checklist" />
+                                                            <ComboBoxItem Content="{DynamicResource StrCmbWKindStatus}" Tag="StatusStrip" />
+                                                        </ComboBox>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                                        <TextBlock Text="{DynamicResource StrLblWidgetTitle}" Foreground="{DynamicResource FgMuted}" FontSize="10.5" Margin="0,0,0,3" />
+                                                        <TextBox x:Name="TxtWidgetTitle" MaxLength="48" ToolTip="Ej: META, ROTACIÓN, RECORDATORIO" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2" Margin="0,0,8,0">
+                                                        <TextBlock Text="{DynamicResource StrLblWidgetBody}" Foreground="{DynamicResource FgMuted}" FontSize="10.5" Margin="0,0,0,3" />
+                                                        <TextBox x:Name="TxtWidgetBody" MaxLength="280" AcceptsReturn="True" Height="30" VerticalScrollBarVisibility="Auto" ToolTip="Texto visible sobre el juego (en Checklist puedes usar varias líneas)" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="3">
+                                                        <TextBlock Text="{DynamicResource StrLblWidgetColor}" Foreground="{DynamicResource FgMuted}" FontSize="10.5" Margin="0,0,0,3" />
+                                                        <ComboBox x:Name="CmbWidgetAccent" SelectedIndex="0">
+                                                            <ComboBoxItem Content="Cyan" Tag="#22D3EE" />
+                                                            <ComboBoxItem Content="Verde" Tag="#10B981" />
+                                                            <ComboBoxItem Content="Ámbar" Tag="#F59E0B" />
+                                                            <ComboBoxItem Content="Coral" Tag="#FB7185" />
+                                                            <ComboBoxItem Content="Violeta" Tag="#A78BFA" />
+                                                        </ComboBox>
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                                    <Button x:Name="BtnAddOverlayWidget" Content="{DynamicResource StrBtnAddWidget}" Background="#086F83" BorderBrush="#22D3EE" Foreground="#FFFFFF" Padding="12,4" Margin="0,0,6,0" Click="BtnAddOverlayWidget_Click" />
+                                                    <Button x:Name="BtnToggleOverlayWidget" Content="{DynamicResource StrBtnToggleWidget}" Padding="10,4" Margin="0,0,6,0" Click="BtnToggleOverlayWidget_Click" />
+                                                    <Button x:Name="BtnDeleteOverlayWidget" Content="{DynamicResource StrBtnDeleteWidget}" Background="#7F1D1D" BorderBrush="#EF4444" Foreground="#FFFFFF" Padding="10,4" Click="BtnDeleteOverlayWidget_Click" />
+                                                </StackPanel>
+
+                                                <ListBox x:Name="LstOverlayWidgets"
+                                                         MaxHeight="110"
+                                                         Background="{DynamicResource BgWell}"
+                                                         BorderBrush="{DynamicResource BorderDark}"
+                                                         BorderThickness="1"
+                                                         Foreground="{DynamicResource FgText}">
+                                                    <ListBox.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <DockPanel Margin="3,2">
+                                                                <TextBlock DockPanel.Dock="Right" Text="{Binding StateLabel}" Foreground="{DynamicResource FgMuted}" FontFamily="Consolas" FontSize="10.5" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <Border Width="4" CornerRadius="2" Background="{Binding AccentHex}" Margin="0,1,8,1" />
+                                                                    <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource FgText}" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                                                                </StackPanel>
+                                                            </DockPanel>
+                                                        </DataTemplate>
+                                                    </ListBox.ItemTemplate>
+                                                </ListBox>
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </Border>
 
@@ -1202,7 +1403,7 @@
                                             <Button x:Name="BtnDiagnostics" Content="{DynamicResource StrBtnDiagnostics}" Click="BtnDiagnostics_Click" Margin="0,0,10,6" ToolTip="Ejecuta un chequeo de salud completo (0% GPU, Bóveda, Micrófono, OCR y puertos loopback)" />
                                             <Button x:Name="BtnRunWizard" Content="{DynamicResource StrBtnRunWizard}" Click="BtnRunWizard_Click" Margin="0,0,10,6" ToolTip="Abre el asistente paso a paso de bienvenida" />
                                             <Button x:Name="BtnWhatsNew" Content="{DynamicResource StrBtnWhatsNew}" Click="BtnWhatsNew_Click" Margin="0,0,10,6" ToolTip="Muestra qué cambió en esta versión" />
-                                            <Button x:Name="BtnFactoryReset" Content="{DynamicResource StrBtnFactoryReset}" Click="BtnFactoryReset_Click" Margin="0,0,0,6" Background="#3B1219" BorderBrush="#991B1B" ToolTip="Restaura voz, overlay y atajos por defecto sin borrar tus API Keys ni perfiles" />
+                                            <Button x:Name="BtnFactoryReset" Content="{DynamicResource StrBtnFactoryReset}" Click="BtnFactoryReset_Click" Margin="0,0,0,6" Background="#3B1219" BorderBrush="#991B1B" Foreground="#FFFFFF" ToolTip="Restaura voz, overlay y atajos por defecto sin borrar tus API Keys ni perfiles" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </Border>
@@ -1213,8 +1414,8 @@
                         <!-- Sticky Save Bar -->
                         <Border Grid.Row="1" Style="{StaticResource CardPanel}" Padding="11,9" Margin="0,8,0,0">
                             <DockPanel>
-                                <TextBlock Text="{DynamicResource StrSaveBarNote}" Foreground="#8EA4BC" FontSize="11.5" VerticalAlignment="Center" />
-                                <Button x:Name="BtnSaveConfig" AutomationProperties.AutomationId="BtnSaveConfig" DockPanel.Dock="Right" Content="{DynamicResource StrBtnSaveConfig}" Background="#086F83" BorderBrush="#22D3EE" Padding="16,7" Click="BtnSaveConfig_Click" />
+                                <TextBlock Text="{DynamicResource StrSaveBarNote}" Foreground="{DynamicResource FgMuted}" FontSize="11.5" VerticalAlignment="Center" />
+                                <Button x:Name="BtnSaveConfig" AutomationProperties.AutomationId="BtnSaveConfig" DockPanel.Dock="Right" Content="{DynamicResource StrBtnSaveConfig}" Background="#086F83" BorderBrush="#22D3EE" Foreground="#FFFFFF" Padding="16,7" Click="BtnSaveConfig_Click" />
                             </DockPanel>
                         </Border>
                     </Grid>

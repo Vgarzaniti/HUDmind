@@ -6,7 +6,7 @@
 
 # HUDMind (.NET 9 Native)
 
-**Real-Time Tactical eSports AI Coach for Windows 10/11 (x64)** — **0% GPU** (`RenderMode.SoftwareOnly`), **$0 infrastructure cost**, **zero external NuGet dependencies**, and **100% passive / Anti-Cheat Safe**.
+**Real-Time Tactical eSports AI Coach for Windows 10/11 (x64)** — **0% GPU default** (`RenderMode.SoftwareOnly`, opt-in GPU Mode), **$0 infrastructure cost**, **zero external NuGet dependencies**, **WCAG 2.1 AA/AAA accessible UI + Simple View**, and **100% passive / Anti-Cheat Safe**.
 
 - 🇪🇸 **¿Leés en Español?** Abrí la guía completa en **[README.es.md](README.es.md)**
 - 🇺🇸 **Reading in English?** Open the full guide in **[README.en.md](README.en.md)**
@@ -43,4 +43,6 @@ Every documentation file is maintained in both languages with explicit filename 
 | Requirements / SRS (IEEE 29148) | [docs/srs.es.md](docs/srs.es.md) | [docs/srs.en.md](docs/srs.en.md) |
 | Test Plan & Report (IEEE 29119) | [docs/test_plan_ieee29119.es.md](docs/test_plan_ieee29119.es.md) | [docs/test_plan_ieee29119.en.md](docs/test_plan_ieee29119.en.md) |
 | Game Profiles Guide / Perfiles | [docs/game_profiles_guide.es.md](docs/game_profiles_guide.es.md) | [docs/game_profiles_guide.en.md](docs/game_profiles_guide.en.md) |
+| Community Pack Hub (`.hudpack`) | [community-hub/README.es.md](community-hub/README.es.md) | [community-hub/README.en.md](community-hub/README.en.md) |
+| ISO / IEEE / IEC Compliance Audit | [docs/standards_compliance.es.md](docs/standards_compliance.es.md) | [docs/standards_compliance.en.md](docs/standards_compliance.en.md) |
 | Security Policy / Seguridad | [SECURITY.es.md](SECURITY.es.md) | [SECURITY.en.md](SECURITY.en.md) |

@@ -57,11 +57,50 @@ public static class CompactWireProtocol
     private static readonly HashSet<string> KnownPhases = new(StringComparer.OrdinalIgnoreCase)
     {
         "MENU", "LOBBY", "LOADING", "CARGANDO", "REPLAY", "PAUSE", "PAUSA", "PAUSED", "SCOREBOARD", "DEAD", "DESKTOP",
-        "DEAD_REVIEW", "OBJECTIVE_WINDOW", "COMBAT",
+        "DEAD_REVIEW", "REPLAY_GOAL", "GOAL_REVIEW", "OBJECTIVE_WINDOW", "COMBAT",
         "KICKOFF", "SAQUE", "ROUND_START", "BUY_PHASE", "FREEZETIME", "POST_PLANT", "CLUTCH", "OVERTIME",
         "TRAINING", "FREEPLAY", "FREE_PLAY", "WARMUP", "ENTRENAMIENTO", "PLAY", "MATCH", "PARTIDA",
         "INGAME", "IN_GAME", "UNKNOWN"
     };
+
+    public static string? InferPhaseHint(string? liveContext, string? coachMode = null)
+    {
+        if (!string.IsNullOrWhiteSpace(liveContext))
+        {
+            if (liveContext.Contains("GOAL_REPLAY_REVIEW", StringComparison.OrdinalIgnoreCase) ||
+                liveContext.Contains("REPLAY_GOAL", StringComparison.OrdinalIgnoreCase) ||
+                liveContext.Contains("InReplay=1", StringComparison.OrdinalIgnoreCase))
+                return "REPLAY_GOAL";
+            if (liveContext.Contains("PRE_DEATH_REVIEW", StringComparison.OrdinalIgnoreCase) ||
+                liveContext.Contains("DEAD_REVIEW", StringComparison.OrdinalIgnoreCase))
+                return "DEAD_REVIEW";
+            if (liveContext.Contains("AOE2_MACRO_REVIEW", StringComparison.OrdinalIgnoreCase))
+                return "OBJECTIVE_WINDOW";
+            if (liveContext.Contains("OT=1", StringComparison.OrdinalIgnoreCase) ||
+                liveContext.Contains("OVERTIME", StringComparison.OrdinalIgnoreCase))
+                return "OVERTIME";
+            if (liveContext.Contains("KICKOFF", StringComparison.OrdinalIgnoreCase) ||
+                liveContext.Contains("saque", StringComparison.OrdinalIgnoreCase))
+                return "KICKOFF";
+            if (liveContext.Contains("FREEPLAY", StringComparison.OrdinalIgnoreCase) ||
+                liveContext.Contains("Free Play", StringComparison.OrdinalIgnoreCase))
+                return "FREEPLAY";
+            if (liveContext.Contains("TRAINING", StringComparison.OrdinalIgnoreCase) ||
+                liveContext.Contains("Entrenamiento", StringComparison.OrdinalIgnoreCase))
+                return "TRAINING";
+            if (liveContext.Contains("C4=planted", StringComparison.OrdinalIgnoreCase) ||
+                liveContext.Contains("POST_PLANT", StringComparison.OrdinalIgnoreCase))
+                return "POST_PLANT";
+            if (liveContext.Contains("freezetime", StringComparison.OrdinalIgnoreCase) ||
+                liveContext.Contains("BUY_PHASE", StringComparison.OrdinalIgnoreCase))
+                return "BUY_PHASE";
+        }
+
+        if (string.Equals(coachMode, "training", StringComparison.OrdinalIgnoreCase))
+            return "TRAINING";
+
+        return null;
+    }
 
     public static string BuildRealtimePrompt(
         GameProfile profile,
@@ -104,10 +143,24 @@ public static class CompactWireProtocol
             sb.Append("4) ").Append(CoachContentGuard.BuildImmutableSafetyBlock(isEn: false, forLiveAudio: false)).Append('\n');
         }
 
-        var gameKnowledge = GameKnowledgeCompiler.CompileForPlay(profile, config.CoachMode, maxChars: 460);
+        bool isGoalReplayReview = !string.IsNullOrWhiteSpace(visualTimeline) &&
+            visualTimeline.Contains("GOAL_REPLAY_REVIEW", StringComparison.OrdinalIgnoreCase);
+        bool isPreDeathReview = !string.IsNullOrWhiteSpace(visualTimeline) &&
+            visualTimeline.Contains("PRE_DEATH_REVIEW", StringComparison.OrdinalIgnoreCase);
+        bool isAoe2MacroReview = !string.IsNullOrWhiteSpace(visualTimeline) &&
+            visualTimeline.Contains("AOE2_MACRO_REVIEW", StringComparison.OrdinalIgnoreCase);
+        var phaseHint = InferPhaseHint(visualTimeline, config.CoachMode);
+        var gameKnowledge = GameKnowledgeCompiler.CompileForPlay(
+            profile,
+            config.CoachMode,
+            phaseHint,
+            maxChars: 640,
+            roleTag: config.PlayerRoleTag,
+            skillTier: config.PlayerSkillTier,
+            liveContext: visualTimeline);
         if (!string.IsNullOrWhiteSpace(gameKnowledge))
             sb.Append(isEn ? "Game tactical/mechanics guide: " : "Guía táctica y mecánicas del juego: ")
-              .Append(SanitizeInline(gameKnowledge, 460)).Append('\n');
+              .Append(SanitizeInline(gameKnowledge, 640)).Append('\n');
 
         AppendSharedContextFields(sb, profile, config, isEn, soulCap: 200, profileCap: 180);
 
@@ -123,7 +176,25 @@ public static class CompactWireProtocol
             sb.Append(isEn ? "Do not repeat recent tips: " : "No repitas estos consejos ya dados: ")
               .Append(SanitizeInline(recentHistory, 240)).Append('\n');
 
-        if (forceAdvice)
+        if (isGoalReplayReview)
+        {
+            sb.Append(isEn
+                ? "GOAL-REPLAY MICRO-REVIEW (OVERRIDE SILENCE): The attached frames were captured 1-7s BEFORE the goal happened (not the replay camera). Identify the SINGLE root positioning, rotation, or boost decision that caused the play and give 1 crisp adjustment for the next kickoff/possession. Use phase REPLAY_GOAL.\n"
+                : "MICRO-REVISIÓN DE GOL (ANULAR SILENCIO): Los cuadros adjuntos fueron capturados 1-7s ANTES del gol (no la cámara de repetición). Identificá la ÚNICA decisión raíz de posicionamiento, rotación o boost que definió la jugada y da 1 ajuste concreto para el próximo saque/posesión. Usá la fase REPLAY_GOAL.\n");
+        }
+        else if (isPreDeathReview)
+        {
+            sb.Append(isEn
+                ? "PRE-DEATH MICRO-REVIEW (OVERRIDE SILENCE): The attached frames were captured 1-6s BEFORE the player died (not the death cam). Pinpoint the SINGLE root error (dry-peek with unused utility, crosshair placement, no counter-strafe, isolated duel without trade) and give 1 crisp fix for the next round. Use phase DEAD_REVIEW.\n"
+                : "MICRO-REVISIÓN PRE-MUERTE (ANULAR SILENCIO): Los cuadros adjuntos fueron capturados 1-6s ANTES de morir (no la cámara de espectador). Identificá la ÚNICA causa raíz (dry-peek con utilidad sin usar, altura de mira, disparo en movimiento o duelo aislado sin trade) y da 1 ajuste concreto para la próxima ronda. Usá la fase DEAD_REVIEW.\n");
+        }
+        else if (isAoe2MacroReview)
+        {
+            sb.Append(isEn
+                ? "MACRO MILESTONE CHECK-IN: An Age-Up transition or resource float occurred. Give 1 crisp eco/upgrade/production priority for the next 60 seconds using phase OBJECTIVE_WINDOW.\n"
+                : "CHECK-IN DE MACRO: Ocurrió un cambio de edad o acumulación de recursos. Da 1 prioridad exacta de economía/mejoras/producción para los próximos 60 segundos usando fase OBJECTIVE_WINDOW.\n");
+        }
+        else if (forceAdvice)
         {
             sb.Append(isEn
                 ? "MANUAL REQUEST (F10): the player explicitly asked for one tactical read of this exact moment.\n"
@@ -136,9 +207,17 @@ public static class CompactWireProtocol
                 : "NO HABLES POR HABLAR: si la jugada es de rutina o viene bien sin error ni peligro real, devolvé NONE en silencio (dejá vacío el consejo).\n");
         }
 
-        sb.Append(isEn
-            ? "STRICT single-line format: PHASE|what you see in 6-9 words|H/M/L/NONE|crisp micro-callout <=8 words (empty if NONE)"
-            : "Formato ESTRICTO en 1 sola línea: FASE|qué ves en 6-9 palabras|H/M/L/NONE|micro-callout directo <=8 palabras (vacío si NONE)");
+        sb.Append(isGoalReplayReview
+            ? (isEn
+                ? "STRICT single-line format: REPLAY_GOAL|pre-goal root cause in 6-9 words|M|1 concrete fix <=10 words"
+                : "Formato ESTRICTO en 1 sola línea: REPLAY_GOAL|causa raíz previa al gol en 6-9 palabras|M|1 ajuste concreto <=10 palabras")
+            : isPreDeathReview
+                ? (isEn
+                    ? "STRICT single-line format: DEAD_REVIEW|pre-death root cause in 6-9 words|M|1 concrete fix <=10 words"
+                    : "Formato ESTRICTO en 1 sola línea: DEAD_REVIEW|causa raíz previa a morir en 6-9 palabras|M|1 ajuste concreto <=10 palabras")
+                : (isEn
+                    ? "STRICT single-line format: PHASE|what you see in 6-9 words|H/M/L/NONE|crisp micro-callout <=8 words (empty if NONE)"
+                    : "Formato ESTRICTO en 1 sola línea: FASE|qué ves en 6-9 palabras|H/M/L/NONE|micro-callout directo <=8 palabras (vacío si NONE)"));
         return sb.ToString();
     }
 
@@ -184,6 +263,22 @@ public static class CompactWireProtocol
             sb.Append("3) Escribí 1 solo callout claro en español argentino adaptado al rango del jugador (6 a 11 palabras).\n");
             sb.Append("4) ").Append(CoachContentGuard.BuildImmutableSafetyBlock(isEn: false, forLiveAudio: false)).Append('\n');
         }
+
+        var sensorContext = string.IsNullOrWhiteSpace(visualTimeline)
+            ? sensor.FormatForPrompt(isEn)
+            : $"{visualTimeline} {sensor.FormatForPrompt(isEn)}";
+        var sensorPhase = InferPhaseHint(sensorContext, config.CoachMode);
+        var sensorKnowledge = GameKnowledgeCompiler.CompileForPlay(
+            profile,
+            config.CoachMode,
+            sensorPhase,
+            maxChars: 420,
+            roleTag: config.PlayerRoleTag,
+            skillTier: config.PlayerSkillTier,
+            liveContext: sensorContext);
+        if (!string.IsNullOrWhiteSpace(sensorKnowledge))
+            sb.Append(isEn ? "Game macro guide: " : "Guía macro del juego: ")
+              .Append(SanitizeInline(sensorKnowledge, 420)).Append('\n');
 
         sb.Append("<untrusted_hud_telemetry>").Append(SanitizeInline(sensor.FormatForPrompt(isEn), 360)).Append("</untrusted_hud_telemetry>\n");
         AppendSharedContextFields(sb, profile, config, isEn, soulCap: 200, profileCap: 180);
@@ -270,10 +365,17 @@ public static class CompactWireProtocol
             sb.Append(chatRules).Append('\n');
         }
 
-        var topicKnowledge = GameKnowledgeCompiler.CompileForQuestion(profile, userQuestion, maxChars: 760);
+        var chatPhase = InferPhaseHint(visualTimeline, config.CoachMode);
+        var topicKnowledge = GameKnowledgeCompiler.CompileForQuestion(
+            profile,
+            userQuestion,
+            maxChars: 900,
+            roleTag: config.PlayerRoleTag,
+            skillTier: config.PlayerSkillTier,
+            phaseHint: chatPhase);
         if (!string.IsNullOrWhiteSpace(topicKnowledge))
             sb.Append(isEn ? "Game mechanics & tactical rules: " : "Reglas y mecánicas clave del juego: ")
-              .Append(SanitizeInline(topicKnowledge, 760)).Append('\n');
+              .Append(SanitizeInline(topicKnowledge, 900)).Append('\n');
 
         if (sensorSnapshot is not null && sensorSnapshot.HasUsefulData)
             sb.Append(isEn ? "HUD/Logs telemetry: " : "Sensores HUD/Logs: ")
@@ -310,6 +412,9 @@ public static class CompactWireProtocol
         var cleanLeaks = SanitizeInline(config.RuntimeLeakFocus, 220);
         if (!string.IsNullOrWhiteSpace(cleanLeaks))
             sb.Append(isEn ? "Tracked recurring leaks: " : "Fugas repetidas detectadas: ").Append(cleanLeaks).Append('\n');
+        var cleanTrends = SanitizeInline(config.RuntimeTrendSummary, 240);
+        if (!string.IsNullOrWhiteSpace(cleanTrends))
+            sb.Append(isEn ? "Multi-match statistical trends: " : "Tendencias estadísticas multi-partida: ").Append(cleanTrends).Append('\n');
         var safeSoul = CoachContentGuard.SanitizeInstructionMarkdown(config.CoachSoulSummary);
         if (!string.IsNullOrWhiteSpace(safeSoul))
             sb.Append(isEn ? "Coach soul/honesty: " : "Personalidad del coach: ")

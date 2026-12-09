@@ -12,6 +12,7 @@ using System.Windows.Threading;
 using HUDMind.App.Services;
 using HUDMind.Core.Engine;
 using HUDMind.Core.Models;
+using HUDMind.Core.Overlay;
 using HUDMind.Core.Pipeline;
 using HUDMind.Windows;
 using Microsoft.Win32;
@@ -116,6 +117,49 @@ public sealed class OverlayFeedRowViewModel : INotifyPropertyChanged
     }
 }
 
+public sealed class OverlayWidgetRowViewModel : INotifyPropertyChanged
+{
+    private string _titleText = string.Empty;
+    private string _bodyText = string.Empty;
+    private string _valueText = string.Empty;
+    private Visibility _titleVisibility = Visibility.Collapsed;
+    private Visibility _bodyVisibility = Visibility.Collapsed;
+    private Visibility _valueVisibility = Visibility.Collapsed;
+    private MediaBrush _accentBrush = HudVisualPalette.HeaderCyan;
+    private MediaBrush _valueBgBrush = HudVisualPalette.CreateFrozenBrush(0x09, 0x16, 0x26, 200);
+    private double _titleFontSize = 10.0;
+    private double _bodyFontSize = 13.0;
+    private double _valueFontSize = 10.5;
+    private bool _strongHalo;
+    private Thickness _rowMargin = new(0);
+
+    public string WidgetId { get; init; } = string.Empty;
+
+    public string TitleText { get => _titleText; set => SetField(ref _titleText, value); }
+    public string BodyText { get => _bodyText; set => SetField(ref _bodyText, value); }
+    public string ValueText { get => _valueText; set => SetField(ref _valueText, value); }
+    public Visibility TitleVisibility { get => _titleVisibility; set => SetField(ref _titleVisibility, value); }
+    public Visibility BodyVisibility { get => _bodyVisibility; set => SetField(ref _bodyVisibility, value); }
+    public Visibility ValueVisibility { get => _valueVisibility; set => SetField(ref _valueVisibility, value); }
+    public MediaBrush AccentBrush { get => _accentBrush; set => SetField(ref _accentBrush, value); }
+    public MediaBrush ValueBgBrush { get => _valueBgBrush; set => SetField(ref _valueBgBrush, value); }
+    public double TitleFontSize { get => _titleFontSize; set => SetField(ref _titleFontSize, value); }
+    public double BodyFontSize { get => _bodyFontSize; set => SetField(ref _bodyFontSize, value); }
+    public double ValueFontSize { get => _valueFontSize; set => SetField(ref _valueFontSize, value); }
+    public bool StrongHalo { get => _strongHalo; set => SetField(ref _strongHalo, value); }
+    public Thickness RowMargin { get => _rowMargin; set => SetField(ref _rowMargin, value); }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+            return;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+}
+
 public partial class OverlayWindow : Window, IOverlayOutputService
 {
     private const int GwlExStyle = -20;
@@ -123,6 +167,8 @@ public partial class OverlayWindow : Window, IOverlayOutputService
     private const int WsExTransparent = 0x00000020;
     private const int WsExToolWindow = 0x00000080;
     private const int WsExNoActivate = 0x08000000;
+    private const uint WdaNone = 0x00000000;
+    private const uint WdaExcludeFromCapture = 0x00000011;
 
     private static readonly IntPtr HwndTopmost = new(-1);
     private const uint SwpNoSize = 0x0001;
@@ -150,6 +196,10 @@ public partial class OverlayWindow : Window, IOverlayOutputService
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int X; public int Y; }
 
@@ -163,6 +213,8 @@ public partial class OverlayWindow : Window, IOverlayOutputService
     private readonly DispatcherTimer _topmostGuardTimer;
     private readonly OverlayFeedBuffer _feedBuffer = new();
     private readonly ObservableCollection<OverlayFeedRowViewModel> _rows = [];
+    private readonly ObservableCollection<OverlayWidgetRowViewModel> _widgetRows = [];
+    private List<OverlayHudWidget> _activeWidgets = [];
 
     private MonitorBoundsRect[] _cachedWorkingAreas = [];
     private bool _screensDirty = true;
@@ -170,6 +222,8 @@ public partial class OverlayWindow : Window, IOverlayOutputService
     private int _monitorIndex = 1;
     private bool _followActiveMonitor = true;
     private bool _desktopOverlayEnabled = true;
+    private bool _excludeFromCapture = true;
+    private bool HasPinnedWidgets => _widgetRows.Count > 0;
     private int? _autoMonitorIndex;
     private double? _customLeft;
     private double? _customTop;
@@ -210,6 +264,7 @@ public partial class OverlayWindow : Window, IOverlayOutputService
     public OverlayWindow()
     {
         InitializeComponent();
+        PinnedWidgetsHost.ItemsSource = _widgetRows;
         FeedItemsHost.ItemsSource = _rows;
         OverlayWave.SetBarHeightScale(18);
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
@@ -251,6 +306,22 @@ public partial class OverlayWindow : Window, IOverlayOutputService
     {
         base.OnSourceInitialized(e);
         ApplyClickThroughStyle(clickThrough: !_quickChatOpen && !_dragMode);
+        ApplyCaptureAffinity();
+    }
+
+    private void ApplyCaptureAffinity()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero)
+            return;
+        try
+        {
+            _ = SetWindowDisplayAffinity(hwnd, _excludeFromCapture ? WdaExcludeFromCapture : WdaNone);
+        }
+        catch
+        {
+            // Ignore gracefully on pre-2004 Windows builds
+        }
     }
 
     public void SetDragPositionMode(bool enabled)
@@ -298,7 +369,7 @@ public partial class OverlayWindow : Window, IOverlayOutputService
             {
                 _cachedThemeKey = string.Empty;
                 ApplyVisualTheme(_activeHeaderUrgency, _activeHeaderTitle);
-                if (_feedBuffer.IsEmpty)
+                if (_feedBuffer.IsEmpty && !HasPinnedWidgets)
                 {
                     if (IsVisible && !_quickChatOpen)
                     {
@@ -308,7 +379,8 @@ public partial class OverlayWindow : Window, IOverlayOutputService
                 }
                 else
                 {
-                    ScheduleNextPrune(DateTimeOffset.UtcNow);
+                    if (!_feedBuffer.IsEmpty)
+                        ScheduleNextPrune(DateTimeOffset.UtcNow);
                     if (!_topmostGuardTimer.IsEnabled)
                         _topmostGuardTimer.Start();
                 }
@@ -459,7 +531,7 @@ public partial class OverlayWindow : Window, IOverlayOutputService
         QuickChatDock.Visibility = Visibility.Collapsed;
         ApplyClickThroughStyle(clickThrough: true);
 
-        if (_feedBuffer.IsEmpty)
+        if (_feedBuffer.IsEmpty && !HasPinnedWidgets)
         {
             _pruneTimer.Stop();
             BeginAnimation(OpacityProperty, null);
@@ -469,7 +541,10 @@ public partial class OverlayWindow : Window, IOverlayOutputService
         {
             UpdateLayout();
             PositionOnScreen(force: true);
-            ScheduleNextPrune(DateTimeOffset.UtcNow);
+            if (!_feedBuffer.IsEmpty)
+                ScheduleNextPrune(DateTimeOffset.UtcNow);
+            if (!_topmostGuardTimer.IsEnabled)
+                _topmostGuardTimer.Start();
         }
 
         if (restoreFocus && returnTarget != IntPtr.Zero)
@@ -597,7 +672,8 @@ public partial class OverlayWindow : Window, IOverlayOutputService
         bool followActiveMonitor = true,
         bool desktopOverlayEnabled = true,
         double? customLeft = null,
-        double? customTop = null)
+        double? customTop = null,
+        bool excludeFromCapture = true)
     {
         if (_closed) return;
         Dispatcher.BeginInvoke(() =>
@@ -607,6 +683,7 @@ public partial class OverlayWindow : Window, IOverlayOutputService
             _monitorIndex = Math.Max(1, monitorIndex);
             _followActiveMonitor = followActiveMonitor;
             _desktopOverlayEnabled = desktopOverlayEnabled;
+            _excludeFromCapture = excludeFromCapture;
             _customLeft = customLeft;
             _customTop = customTop;
             if (!followActiveMonitor)
@@ -625,13 +702,39 @@ public partial class OverlayWindow : Window, IOverlayOutputService
             };
             Width = Math.Clamp(baseW * _scale, 280, 760);
 
+            ApplyCaptureAffinity();
             _cachedThemeKey = string.Empty;
             ApplyVisualTheme(_activeHeaderUrgency, _activeHeaderTitle);
             SyncRowsFromSnapshot(_feedBuffer.Snapshot());
+            SyncWidgetRowsFromActive();
+
+            if (!_desktopOverlayEnabled && !_quickChatOpen && !_dragMode)
+            {
+                if (IsVisible)
+                {
+                    _pruneTimer.Stop();
+                    _topmostGuardTimer.Stop();
+                    BeginAnimation(OpacityProperty, null);
+                    Hide();
+                }
+                return;
+            }
+
+            if (_desktopOverlayEnabled && HasPinnedWidgets && !IsVisible)
+            {
+                BeginAnimation(OpacityProperty, null);
+                Opacity = 1.0;
+                Show();
+                UpdateLayout();
+                ReassertTopmostAndActiveMonitor(forceReposition: true);
+                if (!_topmostGuardTimer.IsEnabled)
+                    _topmostGuardTimer.Start();
+                return;
+            }
 
             if (IsVisible)
             {
-                if (_rows.Count == 0 && !_quickChatOpen && !_dragMode)
+                if (_rows.Count == 0 && !HasPinnedWidgets && !_quickChatOpen && !_dragMode)
                 {
                     _pruneTimer.Stop();
                     _topmostGuardTimer.Stop();
@@ -647,6 +750,54 @@ public partial class OverlayWindow : Window, IOverlayOutputService
         });
     }
 
+    public void SetHudWidgets(IReadOnlyList<OverlayHudWidget> widgets)
+    {
+        if (_closed) return;
+        var copy = widgets is null
+            ? []
+            : widgets.Where(w => w is not null).Select(w => w.Clone()).ToList();
+
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_closed) return;
+            _activeWidgets = copy;
+            SyncWidgetRowsFromActive();
+
+            if (HasPinnedWidgets && _desktopOverlayEnabled)
+            {
+                if (string.IsNullOrWhiteSpace(_activeHeaderTitle))
+                    _activeHeaderTitle = "HUDMIND";
+                _cachedThemeKey = string.Empty;
+                ApplyVisualTheme(_activeHeaderUrgency, _activeHeaderTitle);
+
+                bool wasVisible = IsVisible;
+                BeginAnimation(OpacityProperty, null);
+                Opacity = 1.0;
+                if (!wasVisible)
+                    Show();
+                UpdateLayout();
+                ReassertTopmostAndActiveMonitor(forceReposition: !wasVisible);
+                if (!_quickChatOpen && !_dragMode && !_topmostGuardTimer.IsEnabled)
+                    _topmostGuardTimer.Start();
+            }
+            else if (!HasPinnedWidgets && _feedBuffer.IsEmpty && !_quickChatOpen && !_dragMode)
+            {
+                _pruneTimer.Stop();
+                _topmostGuardTimer.Stop();
+                if (IsVisible)
+                {
+                    BeginAnimation(OpacityProperty, null);
+                    Hide();
+                }
+            }
+            else if (IsVisible)
+            {
+                UpdateLayout();
+                PositionOnScreen(force: true);
+            }
+        });
+    }
+
     public void ClearHistory()
     {
         if (_closed) return;
@@ -654,14 +805,22 @@ public partial class OverlayWindow : Window, IOverlayOutputService
         {
             if (_closed) return;
             _pruneTimer.Stop();
-            _topmostGuardTimer.Stop();
             _feedBuffer.Clear();
             _rows.Clear();
+            UpdateWidgetDividerVisibility();
             _latestUserMicActive = false;
             _latestCoachVoiceActive = false;
             ApplyVoiceActivityUi();
-            if (_quickChatOpen)
+            if (_quickChatOpen || (_desktopOverlayEnabled && HasPinnedWidgets))
+            {
+                if (IsVisible)
+                {
+                    UpdateLayout();
+                    PositionOnScreen(force: true);
+                }
                 return;
+            }
+            _topmostGuardTimer.Stop();
             if (IsVisible)
             {
                 BeginAnimation(OpacityProperty, null);
@@ -768,6 +927,13 @@ public partial class OverlayWindow : Window, IOverlayOutputService
             if (snapshot.Count == 0)
             {
                 _rows.Clear();
+                UpdateWidgetDividerVisibility();
+                if (_desktopOverlayEnabled && HasPinnedWidgets)
+                {
+                    UpdateLayout();
+                    PositionOnScreen(force: true);
+                    return;
+                }
                 FadeOutAndHide();
                 return;
             }
@@ -988,6 +1154,112 @@ public partial class OverlayWindow : Window, IOverlayOutputService
             for (int i = 0; i < snapshot.Count; i++)
                 ApplyEntryToRow(_rows[i], snapshot[i], i, snapshot.Count, multiFeedActive, msgFontSize, spkFontSize, strongHalo);
         }
+        UpdateWidgetDividerVisibility();
+    }
+
+    private void SyncWidgetRowsFromActive()
+    {
+        bool strongHalo = _style == UserConfig.OverlayStyleTransparentText || _backdropOpacity < 0.30;
+        bool isTransparent = _style == UserConfig.OverlayStyleTransparentText;
+        double titleSize = 10.0 * _scale;
+        double bodySize = (_style == UserConfig.OverlayStyleCard ? 13.5 : 13.0) * _scale;
+        double valueSize = 10.5 * _scale;
+        var valBg = isTransparent
+            ? MediaBrushes.Transparent
+            : HudVisualPalette.CreateFrozenBrush(0x09, 0x16, 0x26, (byte)Math.Round(Math.Clamp(_backdropOpacity * 255.0, 90, 235)));
+
+        _widgetRows.Clear();
+        int idx = 0;
+        foreach (var raw in _activeWidgets)
+        {
+            var w = OverlayWidgetRegistry.SanitizeWidget(raw, fallbackOrder: idx++);
+            if (w is not { Enabled: true })
+                continue;
+
+            var accentBrush = ParseFrozenAccentBrush(w.AccentHex);
+            string formattedBody = FormatWidgetBody(w);
+            string valueText = !string.IsNullOrWhiteSpace(w.ValueText)
+                ? w.ValueText
+                : (w.Kind == OverlayWidgetKind.MetricBadge && !string.IsNullOrWhiteSpace(w.Body) ? w.Body : string.Empty);
+            string bodyText = w.Kind == OverlayWidgetKind.MetricBadge && string.Equals(valueText, w.Body, StringComparison.Ordinal)
+                ? string.Empty
+                : formattedBody;
+
+            _widgetRows.Add(new OverlayWidgetRowViewModel
+            {
+                WidgetId = w.Id,
+                TitleText = string.IsNullOrWhiteSpace(w.Title) ? string.Empty : w.Title.ToUpperInvariant(),
+                BodyText = bodyText,
+                ValueText = valueText,
+                TitleVisibility = string.IsNullOrWhiteSpace(w.Title) ? Visibility.Collapsed : Visibility.Visible,
+                BodyVisibility = string.IsNullOrWhiteSpace(bodyText) ? Visibility.Collapsed : Visibility.Visible,
+                ValueVisibility = string.IsNullOrWhiteSpace(valueText) ? Visibility.Collapsed : Visibility.Visible,
+                AccentBrush = accentBrush,
+                ValueBgBrush = valBg,
+                TitleFontSize = titleSize,
+                BodyFontSize = bodySize,
+                ValueFontSize = valueSize,
+                StrongHalo = strongHalo,
+                RowMargin = new Thickness(0, 0, 0, 6)
+            });
+
+            if (_widgetRows.Count >= OverlayWidgetRegistry.MaxVisibleWidgets)
+                break;
+        }
+
+        if (_widgetRows.Count > 0)
+            _widgetRows[^1].RowMargin = new Thickness(0);
+
+        PinnedWidgetsHost.Visibility = _widgetRows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateWidgetDividerVisibility();
+    }
+
+    private void UpdateWidgetDividerVisibility()
+    {
+        if (WidgetsDivider is not null)
+            WidgetsDivider.Visibility = _widgetRows.Count > 0 && _rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static string FormatWidgetBody(OverlayHudWidget widget)
+    {
+        if (string.IsNullOrWhiteSpace(widget.Body))
+            return string.Empty;
+        if (widget.Kind != OverlayWidgetKind.Checklist)
+            return widget.Body;
+
+        var lines = widget.Body.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var t = lines[i].Trim();
+            if (!t.StartsWith("▸", StringComparison.Ordinal) &&
+                !t.StartsWith("•", StringComparison.Ordinal) &&
+                !t.StartsWith("[", StringComparison.Ordinal) &&
+                !t.StartsWith("-", StringComparison.Ordinal))
+            {
+                lines[i] = $"▸ {t}";
+            }
+            else
+            {
+                lines[i] = t;
+            }
+        }
+        return string.Join('\n', lines);
+    }
+
+    private static MediaBrush ParseFrozenAccentBrush(string hex)
+    {
+        try
+        {
+            var normalized = OverlayWidgetRegistry.NormalizeAccentHex(hex);
+            byte r = Convert.ToByte(normalized.Substring(1, 2), 16);
+            byte g = Convert.ToByte(normalized.Substring(3, 2), 16);
+            byte b = Convert.ToByte(normalized.Substring(5, 2), 16);
+            return HudVisualPalette.CreateFrozenBrush(r, g, b, 255);
+        }
+        catch
+        {
+            return HudVisualPalette.HeaderCyan;
+        }
     }
 
     private static void ApplyEntryToRow(
@@ -1044,12 +1316,12 @@ public partial class OverlayWindow : Window, IOverlayOutputService
 
     private void FadeOutAndHide()
     {
-        if (_closed || !IsVisible || _quickChatOpen) return;
+        if (_closed || !IsVisible || _quickChatOpen || (_desktopOverlayEnabled && HasPinnedWidgets)) return;
         var anim = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(150));
         Timeline.SetDesiredFrameRate(anim, 24);
         anim.Completed += (_, _) =>
         {
-            if (!_closed && !_quickChatOpen && _feedBuffer.IsEmpty)
+            if (!_closed && !_quickChatOpen && _feedBuffer.IsEmpty && !(_desktopOverlayEnabled && HasPinnedWidgets))
             {
                 _topmostGuardTimer.Stop();
                 BeginAnimation(OpacityProperty, null);

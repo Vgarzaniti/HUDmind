@@ -1,6 +1,8 @@
 using HUDMind.Core.AI;
+using HUDMind.Core.Analytics;
 using HUDMind.Core.Config;
 using HUDMind.Core.Models;
+using HUDMind.Core.Modules;
 using HUDMind.Core.Pipeline;
 
 namespace HUDMind.Core.Engine;
@@ -28,17 +30,28 @@ public sealed class MatchSessionCoordinator
     private readonly Action<string>? _onLog;
     private readonly Action<MatchSessionSnapshot>? _onMatchCompleted;
     private readonly Action<string, string>? _onLeakDetected;
+    private readonly Action<IReadOnlyList<OverlayHudWidget>>? _onRuntimeWidgetsUpdated;
+    private readonly Action<MatchAnalyticsRecord>? _onMatchAnalyticsRecorded;
     private readonly Func<GameProfile, AssembledCoachContext>? _resolveContextForProfile;
+    private readonly GameModuleRegistry _moduleRegistry;
     private readonly string? _forcedGameId;
     private readonly bool _testMode;
 
     private volatile GameProfile? _activeProfile;
+    private volatile IGameCoachingModule? _activeModule;
+    private PreEventReviewRequest? _pendingPreEventReview;
+    private readonly object _preEventLock = new();
     private long _profileEpoch;
+    private string _lastRuntimeWidgetSignature = string.Empty;
 
     public InterventionMemory Memory { get; } = new(maxItems: 12, ttlSeconds: 75.0);
-    public RecentFrameRingBuffer FrameRingBuffer { get; } = new(maxFrames: 24, minSpacingMs: 95.0, macroMaxFrames: 25, macroMinSpacingMs: 900.0);
+    public RecentFrameRingBuffer FrameRingBuffer { get; private set; } = new(maxFrames: 24, minSpacingMs: 95.0, macroMaxFrames: 25, macroMinSpacingMs: 900.0);
     public TacticalSignalTracker TacticalTracker { get; } = new();
     public BlackScreenDiagnostic BlackScreenDiagnostic { get; } = new();
+    public IGameCoachingModule? ActiveModule => _activeModule;
+    public RocketLeagueSessionAnalyzer RocketLeagueAnalyzer =>
+        (_activeModule as RocketLeagueCoachingModule)?.Analyzer ?? _fallbackRlAnalyzer;
+    private readonly RocketLeagueSessionAnalyzer _fallbackRlAnalyzer = new();
 
     public GameProfile? ActiveProfile => _activeProfile;
     public long CurrentEpoch => Volatile.Read(ref _profileEpoch);
@@ -53,7 +66,10 @@ public sealed class MatchSessionCoordinator
         Action<string>? onLog = null,
         Action<MatchSessionSnapshot>? onMatchCompleted = null,
         Func<GameProfile, AssembledCoachContext>? resolveContextForProfile = null,
-        Action<string, string>? onLeakDetected = null)
+        Action<string, string>? onLeakDetected = null,
+        Action<IReadOnlyList<OverlayHudWidget>>? onRuntimeWidgetsUpdated = null,
+        GameModuleRegistry? moduleRegistry = null,
+        Action<MatchAnalyticsRecord>? onMatchAnalyticsRecorded = null)
     {
         _profiles = profiles;
         _windowDetector = windowDetector;
@@ -65,6 +81,9 @@ public sealed class MatchSessionCoordinator
         _onMatchCompleted = onMatchCompleted;
         _resolveContextForProfile = resolveContextForProfile;
         _onLeakDetected = onLeakDetected;
+        _onRuntimeWidgetsUpdated = onRuntimeWidgetsUpdated;
+        _moduleRegistry = moduleRegistry ?? GameModuleRegistry.CreateDefault();
+        _onMatchAnalyticsRecorded = onMatchAnalyticsRecorded;
     }
 
     public GameProfile? ResolveForcedOrDefaultProfile() =>
@@ -75,9 +94,14 @@ public sealed class MatchSessionCoordinator
     {
         config.RuntimeTiltRisk = false;
         Memory.Clear(clearMatchLog: true);
-        FrameRingBuffer.Clear();
+        FrameRingBuffer = config.EnableGpuAcceleration
+            ? new RecentFrameRingBuffer(maxFrames: 48, minSpacingMs: 55.0, macroMaxFrames: 45, macroMinSpacingMs: 700.0)
+            : new RecentFrameRingBuffer(maxFrames: 24, minSpacingMs: 95.0, macroMaxFrames: 25, macroMinSpacingMs: 900.0);
         TacticalTracker.Reset();
         BlackScreenDiagnostic.Reset();
+        _fallbackRlAnalyzer.Reset();
+        ClearPendingPreEventReview();
+        EmitRuntimeWidgetsIfChanged([], force: true);
 
         if (_testMode)
             _activeProfile = ResolveForcedOrDefaultProfile();
@@ -85,6 +109,8 @@ public sealed class MatchSessionCoordinator
             _activeProfile = GameProfile.MatchForegroundProfile(_profiles, _windowDetector.GetForegroundExecutable(), _forcedGameId);
         else
             _activeProfile = null;
+
+        ActivateModuleForProfile(_activeProfile);
 
         if (_activeProfile is not null)
         {
@@ -119,6 +145,10 @@ public sealed class MatchSessionCoordinator
         FrameRingBuffer.Clear();
         TacticalTracker.Reset(matched.Manifest.GameId);
         BlackScreenDiagnostic.Reset();
+        _fallbackRlAnalyzer.Reset();
+        ClearPendingPreEventReview();
+        ActivateModuleForProfile(matched);
+        EmitRuntimeWidgetsIfChanged([], force: true);
 
         if (_resolveContextForProfile is not null)
             CoachContextAssembler.ApplyToConfig(config, _resolveContextForProfile(matched));
@@ -140,6 +170,19 @@ public sealed class MatchSessionCoordinator
         config.RuntimeTiltRisk = tactical.IsTiltRisk;
         if (!string.IsNullOrWhiteSpace(tactical.DeterministicFact))
             Memory.UpdateMatchAnchor(tactical.DeterministicFact);
+
+        var mod = EnsureModuleMatchesProfile(profile);
+        if (mod is not null)
+        {
+            mod.ObserveTelemetry(rawTelemetry, tactical, DateTimeOffset.UtcNow);
+            EmitRuntimeWidgetsIfChanged(mod.BuildRuntimeWidgets(config, isEn));
+            var reviewReq = mod.TryCreatePreEventReviewRequest(tactical, isEn);
+            if (reviewReq is not null)
+            {
+                lock (_preEventLock)
+                    _pendingPreEventReview = reviewReq;
+            }
+        }
 
         if (!string.IsNullOrWhiteSpace(tactical.LeakCategoryKey) && _onLeakDetected is not null)
         {
@@ -178,28 +221,119 @@ public sealed class MatchSessionCoordinator
         return tactical;
     }
 
-    public (string GameName, string Digest, int Count) GetMatchSessionDigest(bool isEn = false) =>
-        Memory.BuildMatchReviewDigest(isEn: isEn);
+    public (string GameName, string Digest, int Count) GetMatchSessionDigest(bool isEn = false)
+    {
+        var (gameName, digest, count) = Memory.BuildMatchReviewDigest(isEn: isEn);
+        var enriched = AppendTelemetryMetricsToDigest(digest, isEn);
+        return (gameName, enriched, count);
+    }
 
-    public MatchSessionSnapshot? CaptureMatchSnapshot(bool isEn = false) =>
-        Memory.BuildSessionSnapshot(isEn);
+    public MatchSessionSnapshot? CaptureMatchSnapshot(bool isEn = false)
+    {
+        var snap = Memory.BuildSessionSnapshot(isEn);
+        if (snap is null)
+            return null;
+        var enriched = AppendTelemetryMetricsToDigest(snap.Digest, isEn);
+        return ReferenceEquals(enriched, snap.Digest) ? snap : snap with { Digest = enriched };
+    }
 
     public void FlushMatchSnapshot(bool resetMatchLog, UserConfig config)
     {
         bool isEn = CoachingPersonaBuilder.IsEnglish(config, preferTextLang: true);
-        var snap = Memory.BuildSessionSnapshot(isEn);
+        var snap = CaptureMatchSnapshot(isEn);
         if (snap is not null && snap.InterventionsCount > 0)
         {
             try { _onMatchCompleted?.Invoke(snap); } catch { }
         }
+
+        var mod = _activeModule;
+        if (mod is not null && _onMatchAnalyticsRecorded is not null)
+        {
+            var matchId = snap?.MatchId ?? Guid.NewGuid().ToString("N")[..12];
+            var analytics = mod.BuildMatchAnalytics(matchId, DateTimeOffset.UtcNow);
+            if (analytics is not null)
+            {
+                try { _onMatchAnalyticsRecorded(analytics); } catch { }
+            }
+        }
+
         if (resetMatchLog)
+        {
             Memory.Clear(clearMatchLog: true);
+            mod?.Reset();
+            ClearPendingPreEventReview();
+            EmitRuntimeWidgetsIfChanged([], force: true);
+        }
     }
 
     public void OnStop(bool clearRingBuffer = true)
     {
         if (clearRingBuffer)
             FrameRingBuffer.Clear();
+        _activeModule?.Reset();
+        ClearPendingPreEventReview();
+        EmitRuntimeWidgetsIfChanged([], force: true);
         _overlay.ClearHistory();
+    }
+
+    public PreEventReviewRequest? ConsumePendingPreEventReview()
+    {
+        lock (_preEventLock)
+        {
+            var req = _pendingPreEventReview;
+            _pendingPreEventReview = null;
+            return req;
+        }
+    }
+
+    public void ClearPendingPreEventReview()
+    {
+        lock (_preEventLock)
+            _pendingPreEventReview = null;
+    }
+
+    private void ActivateModuleForProfile(GameProfile? profile)
+    {
+        _activeModule = profile is not null
+            ? _moduleRegistry.CreateForGame(profile.Manifest.GameId, profile.Manifest.DisplayName)
+            : null;
+    }
+
+    private IGameCoachingModule? EnsureModuleMatchesProfile(GameProfile? profile)
+    {
+        if (profile is null) return null;
+        var current = _activeModule;
+        if (current is not null && string.Equals(current.GameId, profile.Manifest.GameId, StringComparison.OrdinalIgnoreCase))
+            return current;
+        var created = _moduleRegistry.CreateForGame(profile.Manifest.GameId, profile.Manifest.DisplayName);
+        _activeModule = created;
+        return created;
+    }
+
+    private string AppendTelemetryMetricsToDigest(string digest, bool isEn)
+    {
+        var mod = _activeModule;
+        if (mod is null)
+            return digest;
+        var modSummary = mod.BuildSessionMetricsDigest(isEn);
+        if (string.IsNullOrWhiteSpace(modSummary))
+            return digest;
+        if (string.IsNullOrWhiteSpace(digest))
+            return modSummary;
+        if (digest.Contains(modSummary, StringComparison.Ordinal))
+            return digest;
+        return $"{digest}\n{modSummary}";
+    }
+
+    private void EmitRuntimeWidgetsIfChanged(IReadOnlyList<OverlayHudWidget> widgets, bool force = false)
+    {
+        var sig = RocketLeagueSessionAnalyzer.ComputeWidgetSignature(widgets);
+        if (!force && string.Equals(sig, _lastRuntimeWidgetSignature, StringComparison.Ordinal))
+            return;
+        _lastRuntimeWidgetSignature = sig;
+        if (_onRuntimeWidgetsUpdated is not null)
+        {
+            try { _onRuntimeWidgetsUpdated(widgets); } catch { }
+        }
     }
 }

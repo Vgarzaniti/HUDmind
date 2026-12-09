@@ -6,6 +6,7 @@ using System.Windows.Forms;
 using HUDMind.Core.Engine;
 using HUDMind.Core.Models;
 using HUDMind.Core.Pipeline;
+using HUDMind.Windows.Vision;
 using Microsoft.Win32;
 
 namespace HUDMind.Windows;
@@ -55,11 +56,15 @@ public sealed class FastScreenCapture : IScreenCaptureService
     private bool _hasPrevGray;
     private int _consecutiveBlackFrames;
     private bool _disposed;
+    private readonly LocalHudVisionAnalyzer? _localVision;
+    private readonly Func<string>? _getActiveGameId;
 
     public int ConsecutiveBlackFrames => Volatile.Read(ref _consecutiveBlackFrames);
 
-    public FastScreenCapture()
+    public FastScreenCapture(LocalHudVisionAnalyzer? localVision = null, Func<string>? getActiveGameId = null)
     {
+        _localVision = localVision;
+        _getActiveGameId = getActiveGameId;
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
 
@@ -152,6 +157,15 @@ public sealed class FastScreenCapture : IScreenCaptureService
                 _lastMeanLuma = meanLuma;
                 currGray.CopyTo(_prevAcceptedGray);
                 _hasPrevGray = true;
+
+                string pixelTelemetry = string.Empty;
+                if (_localVision is not null && _getActiveGameId is not null)
+                {
+                    var activeGame = _getActiveGameId();
+                    if (!string.IsNullOrWhiteSpace(activeGame))
+                        pixelTelemetry = _localVision.AnalyzeBitmap(activeGame, _reusableBmp!);
+                }
+
                 byte[] jpegBytes = EncodeJpeg(_reusableBmp!, Math.Clamp(jpegQuality, 35, 92));
                 double encMs = Stopwatch.GetElapsedTime(tEnc).TotalMilliseconds;
 
@@ -163,6 +177,7 @@ public sealed class FastScreenCapture : IScreenCaptureService
                     encMs,
                     DateTimeOffset.UtcNow,
                     IsForced: isForced,
+                    SpatialTelemetry: pixelTelemetry,
                     SparseLumaDelta: Math.Round(lumaDelta, 2)
                 ), false);
             }

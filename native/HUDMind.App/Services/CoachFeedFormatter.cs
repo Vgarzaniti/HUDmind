@@ -38,6 +38,7 @@ public static partial class CoachFeedFormatter
     public static string FriendlyProviderName(string? providerId) => (providerId ?? string.Empty).Trim().ToLowerInvariant() switch
     {
         "groq" => "Groq (Gratis · Ultra rápido)",
+        "opencode-go" => "OpenCode Go ($10 · Visión HUD)",
         "gemini" => "Google Gemini (Gratis + Live)",
         "openai" => "OpenAI (GPT / Voz Live)",
         "claude" => "Anthropic Claude",
@@ -53,6 +54,7 @@ public static partial class CoachFeedFormatter
     public static string FriendlyShortProvider(string? providerId) => (providerId ?? string.Empty).Trim().ToLowerInvariant() switch
     {
         "groq" => "Groq",
+        "opencode-go" => "OpenCode Go",
         "gemini" => "Gemini",
         "openai" => "OpenAI",
         "claude" => "Claude",

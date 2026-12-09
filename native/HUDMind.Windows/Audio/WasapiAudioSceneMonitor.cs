@@ -26,7 +26,14 @@ public sealed class WasapiAudioSceneMonitor : IAudioSceneMonitor
     private long _lastSampleTick;
     private long _lastDemandTick;
     private volatile AudioSceneSnapshot _cached = AudioSceneSnapshot.Quiet;
+    private volatile string _targetOutputDeviceName = string.Empty;
     private volatile bool _disposed;
+
+    public void SetTargetOutputDevice(string? deviceName)
+    {
+        _targetOutputDeviceName = (deviceName ?? string.Empty).Trim();
+        Volatile.Write(ref _lastSampleTick, 0);
+    }
 
     private static readonly long MinCacheTicks = (long)(0.045 * Stopwatch.Frequency);
     private static readonly long ActiveWindowTicks = (long)(1.5 * Stopwatch.Frequency);
@@ -108,7 +115,12 @@ public sealed class WasapiAudioSceneMonitor : IAudioSceneMonitor
             if (enumerator is null)
                 return AudioSceneSnapshot.Quiet;
 
-            if (enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out device) != 0 || device is null)
+            string targetOut = _targetOutputDeviceName;
+            if (!string.IsNullOrWhiteSpace(targetOut))
+                device = TryResolveRenderEndpointByName(enumerator, targetOut);
+
+            if (device is null &&
+                (enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out device) != 0 || device is null))
                 return AudioSceneSnapshot.Quiet;
 
             var iidMgr = IID_IAudioSessionManager2;
@@ -176,6 +188,36 @@ public sealed class WasapiAudioSceneMonitor : IAudioSceneMonitor
         }
     }
 
+    private static IMMDevice? TryResolveRenderEndpointByName(IMMDeviceEnumerator enumerator, string targetName)
+    {
+        IMMDeviceCollection? collection = null;
+        try
+        {
+            if (enumerator.EnumAudioEndpoints(eRender, 0x00000001u, out collection) != 0 || collection is null)
+                return null;
+            if (collection.GetCount(out uint count) != 0 || count == 0)
+                return null;
+
+            uint limit = Math.Min(count, 32u);
+            for (uint i = 0; i < limit; i++)
+            {
+                IMMDevice? candidate = null;
+                if (collection.Item(i, out candidate) != 0 || candidate is null)
+                    continue;
+                var friendly = Win32AudioDevices.ReadFriendlyName(candidate);
+                if (!string.IsNullOrWhiteSpace(friendly) && Win32AudioDevices.IsDeviceNameMatch(friendly, targetName))
+                    return candidate; // Caller owns & releases COM reference
+                ReleaseCom(candidate);
+            }
+        }
+        catch { }
+        finally
+        {
+            ReleaseCom(collection);
+        }
+        return null;
+    }
+
     private static void ReleaseCom(object? obj)
     {
         if (obj is not null && Marshal.IsComObject(obj))
@@ -206,11 +248,18 @@ public sealed class WasapiAudioSceneMonitor : IAudioSceneMonitor
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDeviceEnumerator
     {
-        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int dwStateMask, [MarshalAs(UnmanagedType.IUnknown)] out object ppDevices);
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, uint dwStateMask, out IMMDeviceCollection ppDevices);
         [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppEndpoint);
         [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string pwstrId, out IMMDevice ppDevice);
         [PreserveSig] int RegisterEndpointNotificationCallback(IntPtr pClient);
         [PreserveSig] int UnregisterEndpointNotificationCallback(IntPtr pClient);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint pcDevices);
+        [PreserveSig] int Item(uint nDevice, out IMMDevice ppDevice);
     }
 
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

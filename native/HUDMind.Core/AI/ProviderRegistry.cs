@@ -23,6 +23,7 @@ public static class ProviderRegistry
     private static readonly List<ProviderPreset> Presets =
     [
         new("groq", "Groq LPU Gratis (~0.4s)", "meta-llama/llama-4-scout-17b-16e-instruct", "https://api.groq.com/openai/v1", SupportsFastHedgedVision: true),
+        new("opencode-go", "OpenCode Go ($10 · Visión HUD)", "hy4-flash", "https://opencode.ai/inference/go/openai/v1", SupportsFastHedgedVision: true),
         new("gemini", "Gemini 2.5 Flash (~0.8s)", "gemini-2.5-flash", "https://generativelanguage.googleapis.com/v1beta", SupportsLiveWebSocket: true, SupportsFastHedgedVision: true),
         new("openai", "OpenAI GPT-4o-mini / Realtime", "gpt-4o-mini", "https://api.openai.com/v1", SupportsLiveWebSocket: true, SupportsFastHedgedVision: true),
         new("xai", "xAI Grok", "grok-2-vision-1212", "https://api.x.ai/v1", SupportsLiveWebSocket: true, SupportsFastHedgedVision: true),

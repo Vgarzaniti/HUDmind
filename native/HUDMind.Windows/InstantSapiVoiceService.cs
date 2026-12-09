@@ -21,11 +21,13 @@ public sealed class InstantSapiVoiceService : IVoiceOutputService
     private TaskCompletionSource<bool>? _readyTcs;
     private Thread? _staThread;
     private object? _activeVoiceToken;
+    private object? _activeOutputToken;
 
     private readonly List<(string Text, bool Purge, long EstTicks)> _pendingQueue = new(4);
     private bool _pendingStop;
     private bool _pendingConfigUpdate;
     private bool _pendingVoiceReselect;
+    private bool _pendingOutputReselect;
     private bool _shutdownRequested;
     private volatile bool _ready;
     private volatile bool _initFailed;
@@ -33,6 +35,7 @@ public sealed class InstantSapiVoiceService : IVoiceOutputService
 
     private string _language = "es";
     private string _gender = "male";
+    private string _outputDeviceName = string.Empty;
     private double _volume = 0.75;
     private int _sapiRate;
     private volatile string _selectedVoiceName = "OneCore";
@@ -51,6 +54,23 @@ public sealed class InstantSapiVoiceService : IVoiceOutputService
     }
 
     public bool IsActivelySpeaking => IsSpeaking;
+
+    public void SetOutputDevice(string? deviceName)
+    {
+        var next = (deviceName ?? string.Empty).Trim();
+        lock (_sync)
+        {
+            if (_disposed || string.Equals(_outputDeviceName, next, StringComparison.Ordinal))
+                return;
+            _outputDeviceName = next;
+            _pendingOutputReselect = true;
+            if (_staThread is { IsAlive: true })
+            {
+                _pendingConfigUpdate = true;
+                _signal.Set();
+            }
+        }
+    }
 
     public void SetSpeechRate(string? rate)
     {
@@ -244,18 +264,20 @@ public sealed class InstantSapiVoiceService : IVoiceOutputService
                 return;
             }
 
-            string initLang, initGender;
+            string initLang, initGender, initOut;
             double initVol;
             int initRate;
             lock (_sync)
             {
                 initLang = _language;
                 initGender = _gender;
+                initOut = _outputDeviceName;
                 initVol = _volume;
                 initRate = _sapiRate;
+                _pendingOutputReselect = false;
             }
 
-            ApplyVoiceSettings(spVoice, initLang, initGender, initVol, initRate, reselectVoice: true);
+            ApplyVoiceSettings(spVoice, initLang, initGender, initOut, initVol, initRate, reselectVoice: true, reselectOutput: true);
             spVoice.Speak(string.Empty, SvsFlagsAsync | SvsfPurgeBeforeSpeak);
             _ready = true;
             _readyTcs?.TrySetResult(true);
@@ -268,7 +290,8 @@ public sealed class InstantSapiVoiceService : IVoiceOutputService
                 bool doStop;
                 bool doConfig;
                 bool doReselect;
-                string lang, gender;
+                bool doOutputReselect;
+                string lang, gender, outDev;
                 double vol;
                 int rate;
 
@@ -289,8 +312,11 @@ public sealed class InstantSapiVoiceService : IVoiceOutputService
                     _pendingConfigUpdate = false;
                     doReselect = _pendingVoiceReselect;
                     _pendingVoiceReselect = false;
+                    doOutputReselect = _pendingOutputReselect;
+                    _pendingOutputReselect = false;
                     lang = _language;
                     gender = _gender;
+                    outDev = _outputDeviceName;
                     vol = _volume;
                     rate = Volatile.Read(ref _sapiRate);
                 }
@@ -298,7 +324,7 @@ public sealed class InstantSapiVoiceService : IVoiceOutputService
                 try
                 {
                     if (doConfig)
-                        ApplyVoiceSettings(spVoice, lang, gender, vol, rate, doReselect);
+                        ApplyVoiceSettings(spVoice, lang, gender, outDev, vol, rate, doReselect, doOutputReselect);
 
                     if (doStop)
                         spVoice.Speak(string.Empty, SvsFlagsAsync | SvsfPurgeBeforeSpeak);
@@ -335,12 +361,19 @@ public sealed class InstantSapiVoiceService : IVoiceOutputService
                 try { Marshal.ReleaseComObject(_activeVoiceToken); } catch { }
                 _activeVoiceToken = null;
             }
+            if (_activeOutputToken is not null)
+            {
+                try { Marshal.ReleaseComObject(_activeOutputToken); } catch { }
+                _activeOutputToken = null;
+            }
             _ready = false;
         }
     }
 
-    private void ApplyVoiceSettings(dynamic spVoice, string lang, string gender, double volume, int rate, bool reselectVoice)
+    private void ApplyVoiceSettings(dynamic spVoice, string lang, string gender, string outputDeviceName, double volume, int rate, bool reselectVoice, bool reselectOutput)
     {
+        if (reselectOutput)
+            ApplyAudioOutputToken(spVoice, outputDeviceName);
         try
         {
             if (reselectVoice)
@@ -528,6 +561,67 @@ public sealed class InstantSapiVoiceService : IVoiceOutputService
         if (desc.Contains("Aria", StringComparison.OrdinalIgnoreCase)) return "Aria-M";
         if (desc.Contains("Eva", StringComparison.OrdinalIgnoreCase)) return "Eva-M";
         return "OneCore";
+    }
+
+    private void ApplyAudioOutputToken(dynamic spVoice, string outputDeviceName)
+    {
+        try
+        {
+            if (_activeOutputToken is not null)
+            {
+                try { Marshal.ReleaseComObject(_activeOutputToken); } catch { }
+                _activeOutputToken = null;
+            }
+
+            if (string.IsNullOrWhiteSpace(outputDeviceName))
+            {
+                spVoice.AudioOutput = null;
+                return;
+            }
+
+            dynamic? outputs = spVoice.GetAudioOutputs();
+            if (outputs is null)
+                return;
+
+            try
+            {
+                int count = (int)outputs.Count;
+                object? matched = null;
+                for (int i = 0; i < count; i++)
+                {
+                    dynamic? tok = outputs.Item(i);
+                    if (tok is null) continue;
+                    string desc = string.Empty;
+                    try { desc = (string?)tok.GetDescription() ?? string.Empty; } catch { }
+                    if (matched is null && Win32AudioDevices.IsDeviceNameMatch(desc, outputDeviceName))
+                    {
+                        matched = tok;
+                    }
+                    else
+                    {
+                        try { Marshal.ReleaseComObject(tok); } catch { }
+                    }
+                }
+
+                if (matched is not null)
+                {
+                    spVoice.AudioOutput = matched;
+                    _activeOutputToken = matched;
+                }
+                else
+                {
+                    spVoice.AudioOutput = null;
+                }
+            }
+            finally
+            {
+                try { Marshal.ReleaseComObject(outputs); } catch { }
+            }
+        }
+        catch
+        {
+            // Keep SAPI5 STA worker resilient if device disappears
+        }
     }
 
     public void Dispose()

@@ -14,14 +14,16 @@
 
 - **Doble Motor Conversacional e Instantáneo:**
   - **Live Conversacional (WebSocket bidireccional):** audio 16 kHz ↔ voz nativa 24 kHz + video en vivo con supresión de eco y *barge-in* inteligente, compatible con **Gemini Live**, **OpenAI Realtime** y **xAI Grok Voice**.
-  - **Turnos Multi-IA (HTTP/2 Keep-Alive + Hedged Vision Racing):** failover automático entre **Gemini**, **Groq (LPU gratis)**, **OpenAI**, **Claude**, **xAI**, **Mistral**, **OpenRouter**, **Pollinations**, **Airforce** y **Ollama** local + modelos de solo texto alimentados con **Windows WinRT OCR + Logs/APIs oficiales** (`Rocket League`, `VALORANT`, `League of Legends` API `127.0.0.1:2999`, `CS2` y `Dota 2` Valve GSI `127.0.0.1:47315`).
-- **3 Modos de Comunicación Separados + Chat Escrito:**
-  - `🎙 Charla`: micrófono en vivo (**Mic Abierto con supresión de eco** o **Push-to-Talk** por tecla) + voz del coach.
+  - **Turnos Multi-IA (HTTP/2 Keep-Alive + Hedged Vision Racing):** failover automático entre **Gemini**, **Groq (LPU gratis)**, **OpenCode Go** (visión HUD con sesión `x-opencode-session` y verificación de cuota `/usage`), **OpenAI**, **Claude**, **xAI**, **Mistral**, **OpenRouter**, **Pollinations**, **Airforce** y **Ollama** local + modelos de solo texto alimentados con **Windows WinRT OCR + Logs/APIs oficiales** (`Rocket League`, `VALORANT`, `League of Legends` API `127.0.0.1:2999`, `CS2` y `Dota 2` Valve GSI `127.0.0.1:47315`).
+- **3 Modos de Comunicación Separados + Chat Escrito + Audio Engine v2:**
+  - `🎙 Charla`: micrófono en vivo (**Mic Abierto con DSP adaptativo —filtro pasa-altos 85 Hz anti-ventilador, umbral de piso de ruido automático y AGC suave—, perfiles *Auto / Auriculares / Parlantes* y supresión de eco dinámica** o **Push-to-Talk** por tecla, incluso en **Modo Clásico** vía Whisper STT con Groq/OpenAI) + voz del coach con **auto-reconexión USB/Bluetooth**, nombres completos WASAPI (sin truncamiento de 31 caracteres) y enrutamiento completo de salida (WinRT + SAPI5 + WASAPI).
   - `🔊 Solo voz del coach`: micrófono apagado, el coach te habla y podés escribir por chat.
   - `💬 Solo texto`: 100% silencioso, solo chat escrito y overlay.
-- **Calibración por Nivel / Rango, Rol Activo, Escucha Continua · Solo Cuando Hace Falta e Historial de Fugas:** adapta profundidad y vocabulario desde *Principiante* hasta *Pro / GC / Radiant / Faceit 10* en Español o Inglés, permite elegir tu rol en partida (`1v1`, `2v2/3v3`, `Entry`, `AWP`, `Anchor/IGL`, `Jungla`, etc.), opera por defecto en **Escucha Continua · Solo Cuando Hace Falta (`event_first`)** (silencio absoluto sin relleno ni disparos por reloj durante juego limpio, alertas locales `<5 ms` determinísticas, feedback por intentos en `training` y tarjetas breves en tiempo muerto), y mide fugas repetidas (**Hoy vs Anterior** en `logs/leaks.json`).
+- **Calibración por Nivel / Rango, RAG Táctico Contextual, Rol Activo, Escucha Continua · Solo Cuando Hace Falta e Historial de Fugas:** adapta profundidad y vocabulario desde *Principiante* hasta *Pro / GC / Radiant / Faceit 10* en Español o Inglés, selecciona reglas y drills en vivo mediante **RAG táctico local (BM25 + etiquetas por fase/rol/rango + soporte opcional de embeddings OpenCode Go)**, permite elegir tu rol en partida (`1v1`, `2v2/3v3`, `Entry`, `AWP`, `Anchor/IGL`, `Jungla`, etc.), opera por defecto en **Escucha Continua · Solo Cuando Hace Falta (`event_first`)** (silencio absoluto sin relleno ni disparos por reloj durante juego limpio, alertas locales `<5 ms` determinísticas, feedback por intentos en `training` y tarjetas breves en tiempo muerto), y mide fugas repetidas (**Hoy vs Anterior** en `logs/leaks.json`).
 - **Cuentas Locales Personales ($0 Servidor) + Conexión IA en 1–2 Clics:** creá o alterná perfiles independientes en la misma PC con **identificador único irrepetible alfanumérico (`HM-XXXX-XXXX-XXXX`)**, avatar, color, juego favorito, bloqueo opcional por **PIN (PBKDF2-SHA256)** y backups portables cifrados **AES-256-GCM (`.hudmind`)** con **apertura por doble clic en Windows o arrastrando a la ventana**; conectá tu IA sin saber programar con **OpenRouter OAuth PKCE en 1 clic** o **asistente guiado Gemini Live en 2 clics**.
-- **Audio Hardware Flexible, Tray y Sistema Overlay Híbrido (0% GPU):** selector de micrófono y salida de audio WinMM, prueba de micrófono con medición RMS, minimización a **Bandeja del Sistema (Win32 `Shell_NotifyIconW`)** con **reactivación de instancia única por Named Pipe**, inicio opcional con Windows (`--minimized`, **desactivado por defecto**), overlay **PerMonitorV2** transparente estilo Discord con re-assert `WS_EX_TOPMOST`, **arrastre libre en pantalla (`📌 Mover Overlay`)** y auto-seguimiento del monitor activo (3 modos: *Solo texto flotante*, *Cápsula* y *Tarjeta*, opacidad `0%–95%` con texto nítido 0% GPU, mini-feed `1–3` mensajes, indicador PTT/ondas en vivo y Quick-Chat `F7` sin Alt-Tab), **Companion Web HUD** por HTTP SSE (2º monitor, **QR en 0% GPU** para abrir en celular por Wi-Fi LAN con token `?k=` o URL transparente **`?mode=obs`** para OBS Browser Source), **puente HUD RCON local** asistido (`127.0.0.1`) para pantalla completa exclusiva, pestaña **`📊 Historial`** (lector Markdown integrado + barras visuales CPU de fugas), **asistente de bienvenida en 3 pasos**, **cartel automático "Qué hay de nuevo"** al actualizar, **diagnóstico del sistema (`🩺 Diagnóstico`)**, **GUI completa ES/EN en vivo** (pestañas, combos, overlay y diálogos), **grabador visual de teclas**, **guardián global de errores con logs redactados**, persistencia de ventana, toasts no bloqueantes, manifiestos `packaging/winget/` y botón **`📊 Resumen Partida`** al finalizar.
+- **Accesibilidad WCAG 2.1 AA/AAA + Vista Simple para Usuarios No Técnicos:** alternancia en 1 clic entre **✨ Vista Simple** (guía de 3 pasos sin tecnicismos) y **⚙ Vista Avanzada**, **3 temas en vivo sin reiniciar** (*Oscuro Moderno AA*, *Alto Contraste Oscuro AAA* y *Alto Contraste Claro AAA*, con detección automática de `SystemParameters.HighContrast`), **zoom global de texto e interfaz `100%–150%`** (`Ctrl + / - / 0`), anillos visibles de foco por teclado (`2.2px`), atajos `Alt+1..5`, región viva UI Automation (`LiveRegionChanged`) para **Windows Narrator / NVDA / JAWS** y lectura opcional en voz alta de avisos de la interfaz.
+- **Community Pack & Model Hub (`.hudpack`, `$0` sobre GitHub):** explorá, descargá, calificá (`👍`/`👎`), exportá y compartí paquetes tácticos y modelos `.onnx` verificados por `SHA-256` con política estricta **cero código ejecutable** (ISO/IEC 27034) y fusión automática en el RAG táctico. Ver [community-hub/README.es.md](community-hub/README.es.md).
+- **Audio Hardware Flexible, Modo GPU Opcional, Tray y Sistema Overlay Híbrido (0% GPU por defecto):** selector de micrófono y salida de audio WinMM, prueba de micrófono con medición RMS, **Modo GPU opt-in** (renderizado hardware WPF + buffer de 45 s a 15 Hz), minimización a **Bandeja del Sistema (Win32 `Shell_NotifyIconW`)** con **reactivación de instancia única por Named Pipe**, inicio opcional con Windows (`--minimized`, **desactivado por defecto**), overlay **PerMonitorV2** transparente estilo Discord con re-assert `WS_EX_TOPMOST`, **widgets modulares persistentes en juego** (*Texto fijo*, *Indicador / Badge*, *Checklist* y *Franja de estado* sobre capa Win32 *click-through* sin hooks ni inyección), **exclusión anti-bucle de capturas (`WDA_EXCLUDEFROMCAPTURE`)** para que la IA no lea su propio overlay, **arrastre libre en pantalla (`📌 Mover Overlay`)** y auto-seguimiento del monitor activo (3 modos: *Solo texto flotante*, *Cápsula* y *Tarjeta*, opacidad `0%–95%` con texto nítido 0% GPU, mini-feed `1–3` mensajes, indicador PTT/ondas en vivo y Quick-Chat `F7` sin Alt-Tab), **Companion Web HUD** por HTTP SSE (2º monitor, **QR en 0% GPU** para abrir en celular por Wi-Fi LAN con token `?k=` o URL transparente **`?mode=obs`** para OBS Browser Source), **puente HUD RCON local** asistido (`127.0.0.1`) para pantalla completa exclusiva, pestaña **`📊 Historial`** (lector Markdown integrado + analítica de hasta 200 partidas + barras visuales CPU de fugas), **asistente de bienvenida en 3 pasos**, **cartel automático "Qué hay de nuevo"** al actualizar, **diagnóstico del sistema (`🩺 Diagnóstico`)**, **GUI completa ES/EN en vivo** (pestañas, combos, overlay y diálogos), **grabador visual de teclas**, **guardián global de errores con logs redactados**, persistencia de ventana, toasts no bloqueantes, manifiestos `packaging/winget/` y botón **`📊 Resumen Partida`** al finalizar.
 
 ---
 
@@ -29,13 +31,13 @@
 
 | Perfil (`game_id`) | Juego | Ejecutable Detectado | Sensores Pasivos Opcionales |
 | :--- | :--- | :--- | :--- |
-| `universal` | **Cualquier Juego (Universal)** | Cualquier juego en foreground | WinRT OCR + detección automática de fase + WebSocket loopback (`ws://127.0.0.1:49122`, configurable) |
-| `rocket_league` | **Rocket League** | `RocketLeague.exe` | Log oficial `Launch.log` (`Freeplay`, `GoalScored`, `LoadMap`) + WebSocket loopback (`ws://127.0.0.1:49122`) + puente toast RCON local |
-| `cs2` | **Counter-Strike 2** | `cs2.exe` | **Valve GSI oficial** (`127.0.0.1:47315`) + WinRT OCR + WebSocket loopback (`hudmind:telemetry`) |
-| `valorant` | **VALORANT** | `VALORANT-Win64-Shipping.exe` | Log oficial `ShooterGame.log` (`MENU`, `PREGAME`, `INGAME`) + WebSocket loopback (`hudmind:telemetry`) |
-| `league_of_legends` | **League of Legends** | `League of Legends.exe` | API oficial **Riot Live Client** (`https://127.0.0.1:2999`) + WebSocket loopback |
-| `dota2` | **Dota 2** | `dota2.exe` | **Valve GSI oficial** (`127.0.0.1:47315`) + WebSocket loopback |
-| `aoe2_de` | **Age of Empires II: DE** | `AoE2DE_s.exe`, `AoE2DE.exe` | WinRT OCR + WebSocket loopback |
+| `universal` | **Cualquier Juego (Universal)** | Cualquier juego en foreground | `UniversalCoachingModule`: RAG táctico contextual + memoria híbrida vectorial SIMD + analítica multi-partida + micro-revisión pre-muerte + WinRT OCR + WebSocket loopback (`ws://127.0.0.1:49122`) |
+| `rocket_league` | **Rocket League** | `RocketLeague.exe` | `RocketLeagueCoachingModule`: `Launch.log` + WebSocket loopback + **visión local pasiva del medidor de boost (`<1 ms`)** + **micro-revisión pre-gol en Goal Replay** + **parser `.replay`** (+ sidecar `rrrocket`/Boxcars opcional) + puente toast RCON |
+| `cs2` | **Counter-Strike 2** | `cs2.exe` | `Cs2CoachingModule`: **Valve GSI oficial** (`127.0.0.1:47315`, economía MR12 + timer C4 de 40 s en HUD) + **micro-revisión pre-muerte** + **parser Source 2 `.dem`** (+ sidecar `demoinfocs` opcional) + RAG contextual |
+| `valorant` | **VALORANT** | `VALORANT-Win64-Shipping.exe` | `UniversalCoachingModule`: log oficial `ShooterGame.log` (`MENU`, `PREGAME`, `INGAME`) + WebSocket loopback (`hudmind:telemetry`) + analítica multi-partida |
+| `league_of_legends` | **League of Legends** | `League of Legends.exe` | `UniversalCoachingModule`: API oficial **Riot Live Client** (`https://127.0.0.1:2999`) + micro-revisión pre-muerte + analítica multi-partida |
+| `dota2` | **Dota 2** | `dota2.exe` | `UniversalCoachingModule`: **Valve GSI oficial** (`127.0.0.1:47315`) + analítica multi-partida |
+| `aoe2_de` | **Age of Empires II: DE** | `AoE2DE_s.exe`, `AoE2DE.exe` | `Aoe2CoachingModule`: **motor de *Build Orders* en vivo** (Scouts/Arqueros/Fast Castle/M@A en checklist del HUD) + alertas de *Housed*/inactivos/flotación + **parser `.aoe2record`** (+ sidecar `mgz` opcional) |
 | `rob_run` | **ROB RUN** | `ROB RUN.exe` | WinRT OCR + WebSocket loopback |
 
 *(Para CS2 / Dota 2 GSI, podés instalar `gamestate_integration_hudmind.cfg` en 1 clic desde **🎙 Voz y Ajustes → 🎮 Activar conexión CS2 / Dota 2**).*
@@ -91,7 +93,7 @@ En la página de **[Releases](https://github.com/Vgarzaniti/HUDmind/releases/lat
 # 1. Compilar solución completa (0 warnings / 0 errors)
 dotnet build native\HUDMind.sln -c Release
 
-# 2. Suite Core multiplataforma (66 pruebas) + suite nativa Windows (23) + E2E WPF UI (7) + smoke WPF
+# 2. Suite Core multiplataforma (82 pruebas) + suite nativa Windows (27) + E2E WPF UI (12) + smoke WPF
 dotnet run --project native\HUDMind.Tests\HUDMind.Tests.csproj -c Release --no-build
 dotnet run --project native\HUDMind.Windows.Tests\HUDMind.Windows.Tests.csproj -c Release --no-build
 dotnet run --project native\HUDMind.UiTests\HUDMind.UiTests.csproj -c Release --no-build
@@ -120,6 +122,8 @@ También podés iniciar directamente con [HUDMind.bat](HUDMind.bat).
 | Requisitos de Software (SRS IEEE 29148) | [docs/srs.es.md](docs/srs.es.md) | [docs/srs.en.md](docs/srs.en.md) |
 | Plan y Reporte de Pruebas (IEEE 29119) | [docs/test_plan_ieee29119.es.md](docs/test_plan_ieee29119.es.md) | [docs/test_plan_ieee29119.en.md](docs/test_plan_ieee29119.en.md) |
 | Guía de Perfiles de Juegos | [docs/game_profiles_guide.es.md](docs/game_profiles_guide.es.md) | [docs/game_profiles_guide.en.md](docs/game_profiles_guide.en.md) |
+| Community Pack & Model Hub (`.hudpack`) | [community-hub/README.es.md](community-hub/README.es.md) | [community-hub/README.en.md](community-hub/README.en.md) |
+| Cumplimiento ISO / IEEE / IEC | [docs/standards_compliance.es.md](docs/standards_compliance.es.md) | [docs/standards_compliance.en.md](docs/standards_compliance.en.md) |
 | Política de Seguridad | [SECURITY.es.md](SECURITY.es.md) | [SECURITY.en.md](SECURITY.en.md) |
 
 ---
@@ -136,19 +140,21 @@ También podés iniciar directamente con [HUDMind.bat](HUDMind.bat).
 │   ├── dependabot.yml              # Actualizaciones mensuales de GitHub Actions
 │   └── workflows/
 │       ├── ci.yml                  # CI .NET 9 (ubuntu-latest core + windows-latest build/tests/smoke)
-│       └── release.yml             # Release automática Windows x64 (tags v*.*.* o manual + SHA256SUMS)
+│       ├── release.yml             # Release automática Windows x64 (tags v*.*.* o manual + SHA256SUMS)
+│       └── validate-community-packs.yml # Validador CI de catálogo y paquetes .hudpack del Community Hub
+├── community-hub/                  # Catálogo público index.json y guía bilingüe del Community Pack Hub (.hudpack)
 ├── AGENTS.md / CLAUDE.md / GEMINI.md # Contexto inmediato multi-IA (+ AGENTS.es.md / AGENTS.en.md)
 ├── .gitignore                      # Protege .env, config/*.json, custom_rules.md, logs/, bin/obj y dist/
 ├── HUDMind.bat                     # Lanzador Windows de la app nativa
 ├── native/
 │   ├── HUDMind.sln                 # Solución .NET 9
-│   ├── HUDMind.Core/               # Modelos, Config/SSRF/Redaction, Embedded Profiles, Updates, Wire Protocol, Motores
-│   ├── HUDMind.Windows/            # GDI Capture, WinMM Audio/Devices, WinRT Natural TTS + OneCore, GSI, OCR, InPlaceUpdater, KnownFolders
-│   ├── HUDMind.App/                # UI WPF (0% GPU), PerMonitorV2 Overlay, Tray Icon Win32 y Updater In-Place
+│   ├── HUDMind.Core/               # Modelos, Config/SSRF/Redaction, Módulos Pro, RAG/SIMD, Community Hub, WCAG, Updates, Motores
+│   ├── HUDMind.Windows/            # GDI Capture, Visión HUD local, Sidecars CWE-78, WinMM Audio, WinRT TTS/OCR, GSI, IPC, InPlaceUpdater
+│   ├── HUDMind.App/                # UI WPF (0% GPU default / GPU opt-in, Vista Simple, WCAG AA/AAA), Overlay + Widgets, Community Hub
 │   ├── HUDMind.Packer/             # Compilador build-time del vault AES-256-GCM (Perfiles + ProtectedAssets -> Vault.bin)
-│   ├── HUDMind.Tests/              # Suite de pruebas Core multiplataforma (66 casos)
-│   ├── HUDMind.Windows.Tests/      # Suite Win32, WASAPI, GSI, puente RCON, WS, TLS, DPAPI, IPC, Updater, Diagnóstico, Startup, Audio & KnownFolders (23 casos)
-│   └── HUDMind.UiTests/            # Suite E2E WPF UI Automation sobre HUDMind.Native.exe aislado (7 casos)
+│   ├── HUDMind.Tests/              # Suite de pruebas Core multiplataforma (82 casos)
+│   ├── HUDMind.Windows.Tests/      # Suite Win32, Visión local, Sidecars, WASAPI, GSI, RCON, WS, TLS, DPAPI, IPC, Updater & Audio v2 (27 casos)
+│   └── HUDMind.UiTests/            # Suite E2E WPF UI Automation sobre HUDMind.Native.exe aislado (12 casos)
 ├── packaging/winget/               # Manifiestos WinGet 1.6 listos para publicación
 ├── profiles/                       # Perfiles de juegos y prompts tácticos
 ├── docs/                           # Documentación técnica bilingüe (*.es.md y *.en.md)
